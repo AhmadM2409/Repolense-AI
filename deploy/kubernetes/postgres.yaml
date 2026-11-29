@@ -1,0 +1,40 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: repolens-postgres-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: { storage: 5Gi }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: repolens-postgres
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: repolens-postgres } }
+  template:
+    metadata: { labels: { app: repolens-postgres } }
+    spec:
+      containers:
+        - name: postgres
+          image: pgvector/pgvector:0.8.2-pg16
+          ports: [{containerPort: 5432}]
+          env:
+            - {name: POSTGRES_USER, value: repolens}
+            - {name: POSTGRES_DB, value: repolens_k8s}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: repolens-secrets, key: REPOLENS_DB_PASSWORD}}
+          readinessProbe: {exec: {command: [pg_isready, -U, repolens, -d, repolens_k8s]}, initialDelaySeconds: 5, periodSeconds: 5}
+          livenessProbe: {exec: {command: [pg_isready, -U, repolens, -d, repolens_k8s]}, initialDelaySeconds: 15, periodSeconds: 10}
+          resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {cpu: 1, memory: 1Gi}}
+          volumeMounts: [{name: data, mountPath: /var/lib/postgresql/data}]
+      volumes: [{name: data, persistentVolumeClaim: {claimName: repolens-postgres-data}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: repolens-postgres}
+spec:
+  selector: {app: repolens-postgres}
+  ports: [{port: 5432, targetPort: 5432}]
