@@ -101,7 +101,7 @@ async def test_live_postgresql_clean_and_existing_upgrade(existing):
                     )
                     assert conn.scalar(text("SELECT count(*) FROM ingested_sources")) == 1
                     assert conn.scalar(text("SELECT count(*) FROM findings")) == 0
-                assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "012"
+                assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "014"
                 diffs = compare_metadata(
                     MigrationContext.configure(
                         conn, opts={"compare_type": True, "compare_server_default": True}

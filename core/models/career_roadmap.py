@@ -37,9 +37,9 @@ class CareerRoadmap(Base):
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
     __table_args__ = (
-        UniqueConstraint("assessment_id", name="uq_roadmap_assessment"),
+        UniqueConstraint("assessment_id", "version", name="uq_roadmap_assessment_version"),
         CheckConstraint(
-            "version=1 AND status IN ('generating','complete','failed','cancelled') AND octet_length(result::text)<=65536",
+            "version>=1 AND status IN ('generating','complete','failed','cancelled') AND octet_length(result::text)<=65536",
             name="ck_roadmap_bounds",
         ),
     )

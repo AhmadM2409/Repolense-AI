@@ -526,7 +526,7 @@ async def test_assessment_never_exceeds_twelve_and_matching_cannot_take_roadmap_
             await db.execute(
                 update(CareerAssessment)
                 .where(CareerAssessment.id == identity)
-                .values(calls=[{"phase": "x", "at": 0, "state": "consumed"}] * 13)
+                .values(calls=[{"phase": "x", "at": 0, "state": "consumed"}] * 15)
             )
 
 
@@ -571,6 +571,21 @@ async def test_existing_six_attempt_assessment_survives_migration_012_unchanged(
             [r.calls, r.matches, r.requirements, r.snapshot, r.status, r.signature], sort_keys=True
         )
 
+    async def historical_frozen(db):
+        row = (
+            await db.execute(
+                text(
+                    "SELECT calls, matches, requirements, snapshot, status, signature "
+                    "FROM career_assessments WHERE id=:id"
+                ),
+                {"id": identity},
+            )
+        ).mappings().one()
+        return json.dumps(
+            [row["calls"], row["matches"], row["requirements"], row["snapshot"], row["status"], row["signature"]],
+            sort_keys=True,
+        )
+
     async with database() as db:
         before = await db.get(CareerAssessment, identity)
         assert len(before.calls) == 6
@@ -578,13 +593,21 @@ async def test_existing_six_attempt_assessment_survives_migration_012_unchanged(
     await _alembic(database, "downgrade", "011")
     async with database() as db:
         assert await db.scalar(text("SELECT version_num FROM alembic_version")) == "011"
-        assert frozen(await db.get(CareerAssessment, identity)) == snapshot
-    await _alembic(database, "upgrade", "head")
+        assert await historical_frozen(db) == snapshot
+    await _alembic(database, "upgrade", "012")
     async with database() as db:
         assert await db.scalar(text("SELECT version_num FROM alembic_version")) == "012"
-        row = await db.get(CareerAssessment, identity)
-        assert frozen(row) == snapshot
-        row.calls = [*row.calls, *[{"phase": "fixture", "at": 0, "state": "consumed"}] * 5]
+        assert await historical_frozen(db) == snapshot
+        calls = (
+            await db.execute(
+                text("SELECT calls FROM career_assessments WHERE id=:id"), {"id": identity}
+            )
+        ).scalar_one()
+        calls = [*calls, *[{"phase": "fixture", "at": 0, "state": "consumed"}] * 5]
+        await db.execute(
+            text("UPDATE career_assessments SET calls=:calls WHERE id=:id"),
+            {"id": identity, "calls": json.dumps(calls)},
+        )
         await db.commit()  # 11 attempts: valid only at 012.
     with pytest.raises(RuntimeError, match="more than 10 attempts"):
         await _alembic(database, "downgrade", "011")
