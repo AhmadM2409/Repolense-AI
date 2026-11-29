@@ -1,6 +1,6 @@
 # Phase 3.1 — CI/CD
 
-Status: **PARTIAL**. CI configuration is implemented and locally reviewed; GitHub-hosted execution and GHCR publication are not verified because this checkout has a local PathReview remote and no push was authorized.
+Status: **PASS for CI implementation and hosted validation; GHCR publication remains unverified**.
 
 ## Pipeline
 
@@ -24,6 +24,12 @@ From the repository root, create the disposable `repolens-secrets` Secret as doc
 
 The script refuses non-`docker-desktop` contexts and never deletes namespaces, PVCs, or data. Rollback is non-destructive: inspect the prior image tag/manifests and use `kubectl rollout undo` for a Deployment; do not reset the database or PVC.
 
+## Hosted verification — 2026-11-29
+
+Run [46229109175](https://github.com/AhmadM2409/Repolense-AI/actions/runs/46229109175) completed successfully for corrective commit `ad40376`. Backend, frontend, lint, Kubernetes-manifest, and container-build jobs all passed. The public job summary does not expose individual pytest counts; no counts are inferred here. The corrective commit aligned ORM models with migrations 013/014 and repaired stale migration-head and attempt-boundary integration expectations.
+
 ## Verification and limitations
 
-Local image builds, Kustomize rendering, Kubernetes migration, health checks, and browser smoke tests were verified in Phase 3.0/3.0.1. GitHub Actions has not run from this checkout, and remote registry publication, deployment automation, schema validation beyond `kubectl kustomize`, and rollout/rollback in CI remain unverified. Phase 3.2 MLOps and later phases are not started.
+Local image builds, Kustomize rendering, Kubernetes migration, health checks, browser smoke tests, and hosted GitHub Actions validation are verified. GHCR publication, deployment automation, schema validation beyond Kustomize rendering, and rollout/rollback in CI remain unverified. Phase 3.2 MLOps and later phases are not started.
+
+The release workflow is not invoked by ordinary branch pushes or pull requests: it requires a `v*.*.*` tag or manual dispatch and has `packages: write` permission. Action references remain version-tagged rather than commit-pinned, so immutable SHA pinning and a trusted release policy are still production-readiness work.

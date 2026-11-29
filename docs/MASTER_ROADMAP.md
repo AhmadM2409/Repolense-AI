@@ -1958,6 +1958,7 @@ observability, or completion of the broader Phase 3 Multi-Tenant RAG milestone.
 ### 17.11 Phase 3.1 CI/CD checkpoint
 
 GitHub Actions CI now defines backend, frontend, Docker-build, and Kubernetes-manifest validation
-jobs for pull requests, trusted development-branch pushes, and manual dispatch. GHCR publishing and
-unattended local-cluster deployment remain intentionally deferred pending repository permissions,
-trusted release policy, and owner approval.
+jobs for pull requests, trusted development-branch pushes, and manual dispatch. Hosted validation
+passed in run [46229109175](https://github.com/AhmadM2409/Repolense-AI/actions/runs/46229109175) at
+commit `ad40376`. GHCR publishing and unattended local-cluster deployment remain intentionally
+deferred; Phase 3.2 MLOps is not started.

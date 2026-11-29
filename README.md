@@ -153,7 +153,7 @@ Demo-oriented input limits: **1,500 UTF-8 bytes** of job text, **four extracted 
 | Phase 2.7 | Deferred, not complete |
 | Full multi-tenant RAG, comprehensive evaluation, fine-tuning | Incomplete or planned |
 | Local Kubernetes | **PASS — Docker Desktop deployment and application smoke test** |
-| CI/CD | **PARTIAL — workflows implemented; GitHub-hosted execution pending** |
+| CI/CD | **PASS — hosted CI validation passed; GHCR publication remains unverified** |
 | MLOps, observability, cloud deployment | **Planned, not implemented as production capabilities** |
 | Production readiness and redistribution clearance | **Not established** |
 
