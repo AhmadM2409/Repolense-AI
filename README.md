@@ -1,120 +1,189 @@
 # RepoLens AI
 
-An AI-powered developer portfolio and job-fit analysis platform. RepoLens compares a job description with selected public GitHub repositories, explains what the inspected source demonstrates, and proposes evidence-based improvements. It does not assign arbitrary fit percentages or treat missing repository evidence as a missing personal skill.
+**Evidence-grounded GitHub intelligence and job-fit analysis.**
 
-## Workflow and features
+RepoLens AI compares actual source code from selected public GitHub repositories with the requirements of a job description. It classifies what the inspected portfolio demonstrates, what is partially supported or only documented, and what is **not evidenced**. It then creates a prioritized improvement roadmap with traceable supporting evidence.
 
-1. Paste a job description and GitHub profile URL.
-2. Discover public repositories, select up to five, and prepare verified snapshots pinned to immutable commits.
-3. Extract reviewable technical requirements with exact job-description quotes.
-4. Retrieve source evidence using keyword/BM25, local semantic search or hybrid reciprocal-rank fusion.
-5. Inspect requirement-by-requirement results: **demonstrated**, **partially demonstrated**, **documented/claimed**, or **not evidenced**. Expand canonical repository, commit, file and line citations.
-6. Generate a prioritized improvement roadmap linked to requirements, observed evidence and identified gaps, with observable completion criteria and uncertainty.
+RepoLens AI also includes independent **Repository Intelligence** functionality: source-backed analysis, revision-scoped retrieval, grounded Q&A, bounded investigations, and read-only MCP tools.
 
-Supporting Repository Intelligence includes deterministic source analysis, grounded Q&A, persisted investigations and a local read-only MCP server. Authentication, ownership checks, revision isolation, explicit hosted-processing consent, canonical citation validation and persistent inference budgets protect these workflows. PostgreSQL-backed workers handle durable ingestion, analysis, indexing and supported investigations; Career Intelligence extraction/matching steps are explicit API actions, without a second queue or automatic model retries.
+> **Current status (November 29, 2026):** Local MVP. The latest live evaluation completed ingestion, requirement matching, and a four-recommendation roadmap; browser acceptance passed. Phase 2.9 remains **PARTIAL** because broader quality limitations remain. Local Kubernetes deployment and application smoke testing passed. CI/CD is implemented locally but GitHub-hosted execution and GHCR publishing remain pending. This is not a production-ready service.
 
-## Architecture and stack
+## Why
 
-- **Frontend:** React, TypeScript, Tailwind CSS and Vite.
-- **API:** Python, FastAPI, Pydantic and JWT authentication.
-- **Persistence:** PostgreSQL 16, pgvector, SQLAlchemy and Alembic migrations through **012**.
-- **Retrieval:** verified source documents/chunks, BM25, Nomic-compatible local embeddings, pgvector and hybrid RRF.
-- **Generation:** opt-in server-side Gemini integration; existing local LM Studio/Qwen integration supports Repository Intelligence. These providers have different acceptance limitations; none is silently substituted for another.
-- **Workers:** independent PostgreSQL-backed job claiming, leases, fencing, retries, progress and cooperative cancellation.
+Resumes and READMEs can claim skills without proving that code implements them. Keyword matching and unverified LLM summaries can overstate evidence.
 
-The browser calls the API, which enforces user/repository/revision scope before retrieval or publication. Workers use the same canonical database contracts. Models select bounded evidence references; server-side validation binds published citations to stored source identity and ranges. Redis and the inherited external vector-service settings are not required for the current PostgreSQL workflow.
+RepoLens AI distinguishes **verified source evidence** from **model interpretation**, with explicit uncertainty when retrieval coverage is limited.
 
-## Local setup
+**“Not evidenced” means “not established by the inspected material,” not “the developer lacks this skill.”**
 
-Prerequisites: Python 3.11+, Node **22.12+ within v22**, **24+ within v24**, or **26+**, npm, Git, and Docker/Compose for a dedicated PostgreSQL/pgvector database. Python3.13/Node24 are used by CI. No model service is required for deterministic unit tests. Use a separate database; never reuse another application's data.
+## Features
 
-PowerShell, from the repository root:
+### Career Intelligence — Job Fit Analyzer
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -e '.[dev,mcp]'
-npm --prefix frontend ci
-Copy-Item .env.example .env
-Copy-Item .env.compose.example .env.compose
+1. Discover public repositories from a GitHub profile and explicitly select up to five.
+2. Ingest selected repositories at immutable Git commit SHAs through durable workers.
+3. Extract traceable technical requirements from pasted job descriptions.
+4. Search pinned source using BM25, local Nomic embeddings, and hybrid RRF retrieval.
+5. Classify requirements as **demonstrated**, **partially demonstrated**, **documented/claimed**, or **not evidenced**.
+6. Generate prioritized, actionable improvements with observable completion criteria.
+7. Reopen saved assessments and versioned roadmaps without new inference.
+
+Canonical citations identify the repository, revision, file, and line range. Server validation checks source membership and quotations; generated claims are not automatically accepted as facts. No arbitrary fit percentage is presented as objective truth.
+
+### Repository Intelligence
+
+- Authenticated GitHub ingestion and deterministic, source-backed reports.
+- Immutable revisions and canonical source/chunk persistence.
+- Keyword, semantic, and hybrid search.
+- Grounded repository Q&A with citation validation and abstention.
+- Bounded durable investigations with persistent history.
+- Local read-only MCP server.
+- React workspace for repository selection, progress, results, and citations.
+
+**Limitations:** Q&A and investigations have unresolved grounding/completeness cases; some investigation routes remain disabled by default.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    A[GitHub profile] --> B[Discover and select repositories]
+    B --> C[Pinned GitHub ingestion]
+    C --> D[(PostgreSQL source and pgvector)]
+    D --> E[BM25 + Nomic + hybrid RRF]
+    F[Pasted job description] --> G[Requirement extraction]
+    G --> H[Evidence matching]
+    E --> H
+    H --> I[Server citation and support validation]
+    I --> J[Explainable assessment]
+    J --> K[Personalized roadmap]
+    K --> L[Saved career results]
+    D --> M[Repository analysis, Q&A, investigations, MCP]
 ```
 
-Edit the ignored environment files before starting. Replace every `CHANGE_ME` placeholder. Use a random, URL-safe database password in `.env.compose` and the corresponding password in `.env`'s `DATABASE_URL`; URL-encode reserved password characters if necessary. Generate a unique signing secret locally, keep it private, and share it only between your API/worker processes.
+The same authorized, immutable source store supports both product areas. Generated interpretations remain distinct from deterministic findings.
 
-| Variable | Location and purpose |
+## Latest live evaluation — November 28, 2026
+
+**Phase 2.9: PARTIAL. J3 v4 and browser acceptance completed; broader quality gates remain.**
+
+| Stage | Verified result |
 |---|---|
-| `DATABASE_URL` | `.env`: `postgresql+asyncpg://repolens:<PASSWORD>@127.0.0.1:5435/repolens_dev` |
-| `SECRET_KEY` | `.env`: strong random signing secret, at least32bytes for production mode |
-| `APP_ENV` | `.env`: local development or deliberately configured production mode; production rejects missing/placeholder signing secrets |
-| `REPOLENS_DB_PASSWORD` | `.env.compose` only: database password; do not add this unknown key to application `.env` |
-| `GITHUB_TOKEN` | Optional server-side token in `.env` for public-repository API quota; empty permits anonymous access subject to GitHub limits |
-| `CAREER_J2_ENABLED` | `.env`: defaults `false`; explicitly set `true` only when authorizing Career Intelligence inference |
-| `GEMINI_API_KEY`, `GEMINI_MODEL` | Private process environment, or ignored `.env.gemini.local`; model `gemini-3.5-flash-lite`. Never use frontend/Vite variables for secrets |
-| `EMBEDDING_LMSTUDIO_BASE_URL`, `EMBEDDING_LMSTUDIO_MODEL` | Local server configuration for semantic/hybrid retrieval; default model `text-embedding-nomic-embed-text-v1.5` |
+| J1: GitHub discovery | 27 public repositories found; two selected and pinned |
+| Ingestion and indexing | PawPal: 10 files / 42 chunks; mmWave radar processing: 13 files / 27 chunks; **69 actual Nomic 768-D vectors** |
+| J2: job extraction and matching | Four exact requirements from a labeled four-bullet Forward Deployed AI Engineer I excerpt; real Gemini matching completed |
+| J2: evidence | Three **not evidenced**; one secure-AI requirement **documented/claimed**, supported by documentation citations |
+| J3: roadmap | Version **4 complete**, **four recommendations persisted**, with one Gemini generation and one independent checker call |
+| Persistence | v4 reopened through API with zero inference; failed v1–v3 preserved |
+| Frontend | Production build passed; **latest v4 real-browser verification pending** |
+| Overall | **PARTIAL**, not a complete end-to-end PASS |
 
-Keep API keys, database credentials, private configuration and inference ledgers out of Git. `.env.example` lists other supported bounds; unknown application `.env` keys fail validation. Do not put Gemini secrets in `.env` because the hosted adapter uses its explicit private source. Hosted keys alone do not authorize calls: provider flags, per-action UI consent and server budgets still apply. Confirm quota/billing independently before live use. Current career limits include12attempts per assessment,40per owner,100aggregate and10per minute; failures/reservations consume their applicable allowance and reopening does not reset it.
+The four tested requirements covered RAG, Python/backend APIs, secure AI workflows, and production deployment/ownership. The job input was a **four-bullet excerpt**, not an independently verified complete posting.
 
-Start the dedicated local database and migrate it:
+**Evidence caveats:** All four requirement assessments were context-limited; excerpts were truncated and retrieval candidates omitted. “Not evidenced” may therefore include false negatives. The secure-AI result was documentation-based, not proof of runtime privacy or security. This case does not establish general matching accuracy.
 
-```powershell
-docker compose -p repolens-public-local --env-file .env.compose up -d db
-python -m alembic upgrade head
-```
+The completed roadmap is `fdcd6789-bc9a-4ae8-bc5d-9e16bed8daa8`. It is stored in a **local evaluation database**, not bundled with the source. Historical roadmap failures remain recorded.
 
-Port5435 must be unused. The explicit Compose project name separates this setup's volume from other checkouts. Check the configured target before migration; migrations change only the database you supply. `docker-compose.jobs.yml` is an alternative containerized API/worker stack, not required alongside the host setup; do not start both on conflicting ports.
+**Latest historical budget snapshot:** owner **37/40** attempts used; aggregate **63/100** used. The successful v4 run added exactly **two Gemini POSTs**. These numbers are not fresh-installation quotas.
 
-Run these in separate activated terminals from the repository root:
+See [live acceptance](docs/LIVE_END_TO_END_ACCEPTANCE.md) and [implementation status](docs/IMPLEMENTATION_STATUS.md).
 
-```powershell
-python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
-python -m workers.run
-npm --prefix frontend run dev
-```
+## Earlier saved-case demo
 
-Open **http://localhost:5173/career**, register a local account and log in. Vite proxies `/api` to port8000. API health: **http://127.0.0.1:8000/health**; API schema: **http://127.0.0.1:8000/docs**. The `/docs` URL is FastAPI's generated interface, not a repository documentation directory. Alembic is authoritative; runtime `create_all` is not used.
+A separate controlled local demo evaluated a Go JSON-retrieval function and Kubernetes manifests:
 
-Repository preparation advances sequentially and may require explicit progress actions. Review extracted requirements and explicitly authorize each matching step. Start with keyword retrieval if no local embedding model/index is ready. Semantic/hybrid modes require compatible ready revision indexes and the configured local Nomic server; they do not automatically fall back. Do not execute downloaded source. Refresh/history reopening retrieves saved results without generation.
+- **Go — demonstrated:** pinned canonical source at `jsonq.go:277–304`.
+- **Kubernetes — not evidenced:** no qualifying implementation evidence found; no claim about the developer's personal skills.
+- **Roadmap:** suggested manifests with dry-run validation as observable proof.
 
-Stop API/worker/frontend terminals with Ctrl+C. To stop only this setup's database while preserving its volume:
+That saved case was reopened in the real React UI with **zero new inference**. It is distinct from the November 28 evaluation and is not included as sample database data.
 
-```powershell
-docker compose -p repolens-public-local --env-file .env.compose stop db
-```
+See [interviewer walkthrough](docs/DEMO_WALKTHROUGH.md) and [local demo runbook](docs/LOCAL_DEMO_RUNBOOK.md).
 
-## Tests and build
+## Technology stack
 
-```powershell
-$env:TIKTOKEN_CACHE_DIR = "$PWD/.test-tmp/tokenizer-cache"
-python scripts/prepare_tokenizer.py --cache-dir $env:TIKTOKEN_CACHE_DIR
-python scripts/prepare_tokenizer.py --cache-dir $env:TIKTOKEN_CACHE_DIR --check
-python -m pytest -q tests/unit -m 'not integration'
-python -m ruff check --select E9,F63,F7,F82 .
-npm --prefix frontend test -- --run
-node frontend/node_modules/typescript/bin/tsc --noEmit --project frontend/tsconfig.json
-npm --prefix frontend run build
-```
+| Layer | Technology |
+|---|---|
+| Frontend | React 18, TypeScript, Vite, Tailwind CSS |
+| API | Python, FastAPI, Pydantic |
+| Persistence | PostgreSQL 16, SQLAlchemy, Alembic |
+| Vector storage | pgvector 0.8.2 |
+| Retrieval | BM25, Nomic Embed Text v1.5 (768-D), hybrid Reciprocal Rank Fusion |
+| Inference | Local LM Studio/Qwen integration; consented, bounded Gemini generation |
+| Jobs | Durable PostgreSQL queue and independent workers |
+| Tools | Read-only MCP stdio server |
+| Verification | Pytest, frontend tests, TypeScript/build checks, PostgreSQL integration |
+| Development | Docker Compose, GitHub Actions CI |
 
-Tokenizer preparation downloads one pinned, SHA256-verified tokenizer asset on first use; `--check` is offline and fails if the cache is absent/corrupt. Do not replace production tokenization with estimated counts. The7database-backed ingestion tests under `tests/unit` are marked `integration`; they also run in the PostgreSQL command below. This selection separates infrastructure requirements, not failing assertions.
+Nomic embeddings power semantic retrieval, not generative analysis. Local provider integration is not proof that every model-quality gate passed.
 
-Database tests need a **disposable** PostgreSQL/pgvector database named `repolens_verify_*`. They create/migrate/drop isolated test schemas; never point them at application data:
+## Getting started
 
-```powershell
-$env:REPOLENS_TEST_DATABASE_URL = 'postgresql+asyncpg://<USER>:<PASSWORD>@127.0.0.1:<PORT>/repolens_verify_tests'
-$env:DATABASE_URL = $env:REPOLENS_TEST_DATABASE_URL
-python -m pytest -q tests/integration/test_fresh_end_to_end.py
-python -m pytest -q tests --deselect tests/integration/test_retrieval_quality.py::test_live_local_retrieval_quality
-```
+Follow **[docs/SETUP.md](docs/SETUP.md)** for prerequisites, configuration, PostgreSQL/pgvector, migrations, and startup.
 
-The offline end-to-end pathway uses real API/authentication, PostgreSQL/pgvector, migrations, workers, retrieval, citations, matching and roadmap persistence. **GitHub HTTP, Gemini and embeddings are deterministic test doubles**, not evidence of live model accuracy. Explicitly opt-in live local-provider tests require separate infrastructure; they are not part of normal CI. CI does not need hosted provider secrets. Broader Ruff/style/format debt remains; CI's correctness lint is distinguished from a fully clean style baseline.
+Additional guides:
 
-## Status and limitations
+- [Fresh end-to-end demo](docs/FRESH_END_TO_END_DEMO_RUNBOOK.md)
+- [Controlled saved-case demo](docs/LOCAL_DEMO_RUNBOOK.md)
+- [Technical overview](docs/TECHNICAL_OVERVIEW.md)
+- [Contributing](CONTRIBUTING.md)
 
-**Active development.** An offline end-to-end test pathway is verified; further live-provider quality, robustness and complete fresh-user validation remain pending. Earlier bounded public-repository demonstrations do not establish general matching reliability. Retrieval can miss relevant code; documentation claims, delegation and incomplete evidence must not automatically establish a capability. Canonical citation validity is distinct from semantic claim support.
+Model services and hosted-inference credentials may need separate configuration. Saved evaluation databases, assessment records, and model weights are **not included**.
 
-The system abstains where inspected evidence is insufficient. A roadmap is proposed work, not proof of a developer's current skills, deployed systems or future outcomes. Personal skill absence, runtime deployment success and effort estimates must not be inferred from missing repository evidence. Some local-provider compatibility, prompt-injection/completeness and broad-quality cases remain unresolved. This is a local portfolio/development project, not production-ready hiring automation.
+### Inference controls
 
-## Attribution and licensing
+Gemini is disabled by default and requires explicit consent and authorization. The normal assessment allowance is **12 attempts** (10 extraction/matching, 2 roadmap), subject to **40 per owner**, **100 aggregate**, and **10 per minute**. A separately authorized **single-use, two-attempt roadmap retry grant** supports qualifying recovery; it does not reset normal accounting or override owner/aggregate limits.
 
-RepoLens AI derives from [PathReview](https://github.com/ascherj/pathreview), through the [development fork](https://github.com/AhmadM2409/pathreview). This public copy starts with fresh Git history; original contributors retain credit for inherited work. RepoLens-specific capabilities were developed separately from the inherited scaffold.
+Unknown external outcomes are not automatically resent. Historical receipts and failures remain durable.
 
-**Licensing remains unresolved before public redistribution.** Upstream declares MIT but lacks an authoritative standalone license/copyright notice in the supplied provenance. No copyright owner or permission has been invented; no standalone LICENSE is supplied. See [NOTICE.md](NOTICE.md) for attribution, evidence limits and the precise decision required before publication. Dependencies retain their own licenses.
+Demo-oriented input limits: **1,500 UTF-8 bytes** of job text, **four extracted requirements**, and **five ready selected repositories**.
+
+## Implementation status
+
+| Area | Status |
+|---|---|
+| Phase 0 audit; Phase 1 repository MVP | Complete within verified local scope |
+| Ingestion, deterministic analysis, durable workers, retrieval | Verified locally |
+| Career J1 input/discovery; J4 frontend | Complete within documented scopes |
+| Career J2 matching | Live exercised; broader quality **partial** |
+| Career J3 roadmap | Live v4 complete with four persisted recommendations |
+| Phase 2.9 combined acceptance | **PARTIAL — browser pass; broader quality gates remain** |
+| Phase 2.10 saved-case integration | Controlled demo passed; overall **partial** |
+| Phase 2.2 grounded Q&A | **Partial**, known unsupported-claim acceptance |
+| Phase 2.3 investigations | **Partial**, known completeness limitation |
+| Phase 2.7 | Deferred, not complete |
+| Full multi-tenant RAG, comprehensive evaluation, fine-tuning | Incomplete or planned |
+| Local Kubernetes | **PASS — Docker Desktop deployment and application smoke test** |
+| CI/CD | **PARTIAL — workflows implemented; GitHub-hosted execution pending** |
+| MLOps, observability, cloud deployment | **Planned, not implemented as production capabilities** |
+| Production readiness and redistribution clearance | **Not established** |
+
+The latest evaluation database reached **Alembic revision `014`**; a fresh or published checkout may differ. Test passes, controlled demos, and live-model quality are separate claims.
+
+## Repository layout
+
+| Path | Purpose |
+|---|---|
+| `api/`, `core/` | API, models, authorization, services |
+| `ingestion/`, `analysis/`, `workers/` | GitHub ingestion, analysis, durable jobs |
+| `rag/` | Retrieval, model adapters, grounding validation |
+| `repolens_mcp/` | Local read-only MCP server |
+| `alembic/` | Database migrations |
+| `frontend/` | React/TypeScript application |
+| `tests/` | Unit, security, and integration tests |
+| `scripts/` | Local demo/evaluation tools |
+| `docs/` | Roadmap, technical documentation, acceptance reports |
+| `experiments/` | Historical evaluation prototypes |
+
+## Roadmap
+
+The original **Phase 0–7** roadmap remains authoritative alongside the approved **Career Intelligence J1–J4** extension. Outstanding priorities are quality limitations and GitHub-hosted CI verification. Local Kubernetes and CI/CD are operational milestones, **not a renumbering of the original product phases**.
+
+- [Master roadmap](docs/MASTER_ROADMAP.md)
+- [Implementation status](docs/IMPLEMENTATION_STATUS.md)
+- [Live acceptance](docs/LIVE_END_TO_END_ACCEPTANCE.md)
+
+## Provenance and licensing
+
+RepoLens AI derives from [PathReview](https://github.com/ascherj/pathreview), an AI 201 course project, and preserves inherited Git history and attribution.
+
+**Licensing and public redistribution remain unresolved.** Upstream MIT references alone do not establish every permission or notice obligation. See [NOTICE.md](NOTICE.md) and [project provenance](docs/PROJECT_PROVENANCE.md). No new license for RepoLens-specific work is implied.
