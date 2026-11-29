@@ -97,7 +97,7 @@ async def test_upgrade_retains_existing_data_and_matches_models(existing):
                 assert conn.scalar(text("SELECT sections FROM reviews")) == []
                 assert conn.scalar(text("SELECT count(*) FROM ingested_sources")) == 1
                 assert conn.scalar(text("SELECT count(*) FROM findings")) == 0
-            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "012"
+            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "014"
             conn.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
             assert (
                 compare_metadata(

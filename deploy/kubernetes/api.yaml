@@ -1,0 +1,29 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: repolens-api}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: repolens-api}}
+  template:
+    metadata: {labels: {app: repolens-api}}
+    spec:
+      containers:
+        - name: api
+          image: repolens-ai-api:phase3-local
+          ports: [{containerPort: 8000}]
+          command: [uvicorn, api.main:app, --host, 0.0.0.0, --port, '8000']
+          envFrom: [{configMapRef: {name: repolens-config}}]
+          env:
+            - {name: REPOLENS_DB_PASSWORD, valueFrom: {secretKeyRef: {name: repolens-secrets, key: REPOLENS_DB_PASSWORD}}}
+            - {name: DATABASE_URL, value: postgresql+asyncpg://repolens:$(REPOLENS_DB_PASSWORD)@repolens-postgres:5432/repolens_k8s}
+            - {name: SECRET_KEY, valueFrom: {secretKeyRef: {name: repolens-secrets, key: SECRET_KEY}}}
+          readinessProbe: {httpGet: {path: /health, port: 8000}, initialDelaySeconds: 10, periodSeconds: 5}
+          livenessProbe: {httpGet: {path: /health, port: 8000}, initialDelaySeconds: 20, periodSeconds: 10}
+          resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {cpu: 1, memory: 1Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: repolens-api}
+spec:
+  selector: {app: repolens-api}
+  ports: [{port: 8000, targetPort: 8000}]

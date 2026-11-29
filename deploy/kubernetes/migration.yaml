@@ -1,0 +1,21 @@
+apiVersion: batch/v1
+kind: Job
+metadata: {name: repolens-migrate}
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: OnFailure
+      initContainers:
+        - name: wait-db
+          image: pgvector/pgvector:0.8.2-pg16
+          command: [sh, -c, 'until pg_isready -h repolens-postgres -U repolens -d repolens_k8s; do sleep 2; done']
+      containers:
+        - name: migrate
+          image: repolens-ai-api:phase3-local
+          command: [alembic, -c, alembic.ini, upgrade, head]
+          envFrom: [{configMapRef: {name: repolens-config}}]
+          env:
+            - {name: REPOLENS_DB_PASSWORD, valueFrom: {secretKeyRef: {name: repolens-secrets, key: REPOLENS_DB_PASSWORD}}}
+            - {name: DATABASE_URL, value: postgresql+asyncpg://repolens:$(REPOLENS_DB_PASSWORD)@repolens-postgres:5432/repolens_k8s}
+            - {name: SECRET_KEY, valueFrom: {secretKeyRef: {name: repolens-secrets, key: SECRET_KEY}}}

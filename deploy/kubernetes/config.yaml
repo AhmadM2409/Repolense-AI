@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: repolens-config
+data:
+  APP_ENV: production
+  GENERATION_PROTOCOL: lmstudio-native
+  GENERATION_BASE_URL: http://host.docker.internal:1235/v1
+  GENERATION_MODEL: qwen/qwen3.5-9b
+  EMBEDDING_PROVIDER: lmstudio
+  EMBEDDING_LMSTUDIO_BASE_URL: http://host.docker.internal:1235/v1

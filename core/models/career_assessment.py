@@ -39,6 +39,7 @@ class CareerAssessment(Base):
     requirements: Mapped[list] = mapped_column(JSON, default=list)
     matches: Mapped[list] = mapped_column(JSON, default=list)
     calls: Mapped[list] = mapped_column(JSON, default=list)
+    roadmap_retry_grant: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="extracting")
     error_category: Mapped[str | None] = mapped_column(String(40))
     operation_token: Mapped[str | None] = mapped_column(String(36))
@@ -59,7 +60,7 @@ class CareerAssessment(Base):
         ),
         CheckConstraint("mode IN ('keyword','semantic','hybrid')", name="ck_assessment_mode"),
         CheckConstraint(
-            "json_array_length(calls)<=12 AND json_array_length(requirements)<=4 AND json_array_length(matches)<=4 AND octet_length(snapshot::text)<=32768 AND octet_length(requirements::text)<=16384 AND octet_length(matches::text)<=65536 AND octet_length(calls::text)<=16384",
+            "json_array_length(calls)<=14 AND json_array_length(requirements)<=4 AND json_array_length(matches)<=4 AND octet_length(snapshot::text)<=32768 AND octet_length(requirements::text)<=16384 AND octet_length(matches::text)<=65536 AND octet_length(calls::text)<=16384",
             name="ck_assessment_bounds",
         ),
     )
