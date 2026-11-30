@@ -1,1 +1,3 @@
 tests/fixtures/career_matching_holdout_v1.json -text
+# The retrieval manifest hashes exact fixture bytes; preserve CRLF across platforms.
+tests/fixtures/retrieval_quality.json -text

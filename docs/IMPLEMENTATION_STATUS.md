@@ -573,3 +573,43 @@ Real Playwright-controlled browser verification completed against existing evalu
 ## Phase 3.1 CI/CD — 2026-11-29
 
 **PASS for implementation and hosted validation; GHCR remains unverified** — GitHub Actions run [46229109175](https://github.com/AhmadM2409/Repolense-AI/actions/runs/46229109175) passed on corrective commit `ad40376`: backend, frontend, lint, Kubernetes-manifest validation, and API/frontend container builds all passed. Individual pytest counts are not exposed by the public job summary and are not inferred. The corrective commit aligned ORM models with migrations 013/014 and repaired stale migration-head and 14-receipt boundary expectations. The release workflow remains tag/manual only; no GHCR image was published. Action-SHA pinning, release-policy hardening, deployment automation, and Phase 3.2 MLOps remain future work.
+
+## Phase 3.2.1 evaluation manifest — 2026-11-29
+
+**PASS within offline manifest scope** — Added a strict, deterministic retrieval evaluation manifest and SHA-256 fixture verification without changing retrieval behavior, thresholds, providers, budgets, migrations, Kubernetes resources, or CI workflows. Fifteen manifest contract tests passed. Existing security tests passed in the focused run. Tokenizer-dependent tests were not used for acceptance because the local cache/environment was unavailable. The offline runner, CI quality comparison, promotion, and production telemetry remain Phase 3.2.2+ work.
+
+## Phase 3.2.2 offline evaluation runner — 2026-11-29
+
+**PASS within offline runner scope** — Added a deterministic, machine-readable
+retrieval evaluation runner using the Phase 3.2.1 manifest, fixture integrity
+verification, the existing BM25 ranker and `EvalSuite` metrics. All 20
+synthetic keyword cases execute with per-case evidence IDs, scores, failure
+categories and aggregate counts; reports exclude source text, prompts,
+credentials and local paths and have a canonical SHA-256 identity. Semantic
+and hybrid modes are explicitly reported unsupported without a verified
+PostgreSQL/pgvector index rather than silently substituted. Baseline comparison
+and CI quality gates remain Phase 3.2.3 scope.
+
+## Phase 3.2.3 promotion gates — 2026-11-29
+
+**LOCALLY COMPLETE for keyword scope; hosted CI pending** — Added
+strict baseline/candidate report compatibility checks, deterministic PASS/FAIL/
+BLOCKED decisions, a versioned promotion policy, regression and coverage gates,
+and a sanitized CLI. Focused promotion, runner and manifest tests passed; no
+external services or databases were used. CI was intentionally not changed
+The approved immutable keyword baseline is committed at
+`tests/fixtures/baselines/retrieval_keyword_v1.json`, and CI now contains a
+dedicated offline quality-gate job. Hosted GitHub Actions verification is
+pending branch push. Semantic/hybrid and PostgreSQL/pgvector evaluation remain
+unsupported in CI; Phase 3.2 is not complete.
+
+## Phase 3.2.3 baseline approval package — 2026-11-30
+
+**READY FOR HUMAN APPROVAL — not approved or CI-active** — Generated two
+byte-identical keyword baseline reports from the committed manifest and fixture.
+All 20 synthetic cases passed with 100% coverage; report identity and fixture
+digest were verified, and promotion sanity checks returned the expected PASS,
+FAIL and BLOCKED outcomes. The candidate remains a disposable unapproved
+artifact because semantic/hybrid and PostgreSQL/pgvector quality are not
+verified. CI workflow activation is intentionally deferred until the owner
+approves and commits a separate immutable baseline reference.
