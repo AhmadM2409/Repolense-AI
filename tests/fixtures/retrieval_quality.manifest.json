@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "fixture_id": "retrieval-quality-synthetic-phase1",
+  "fixture_sha256": "01e2542f6120df346e950cee83cb63113e681321d69d4c3d6480374d9d3eac87",
+  "source_revision": null,
+  "retrieval_mode": "keyword",
+  "retrieval_config": {
+    "top_k": 10,
+    "max_candidates": 10,
+    "ranking_version": "bm25-v1",
+    "chunking_version": "fixture-document-v1"
+  },
+  "index_config_fingerprint": null,
+  "scorer_id": "rag-eval-suite",
+  "scorer_version": "1",
+  "code_revision": "2b492ef1a85c5a21e254f3dbdb8bf0c69e2ac056",
+  "manifest_id": "74513e466ef149068112ea18451b85fdd23c26c202aef89b8f9eeac48c32668f"
+}
