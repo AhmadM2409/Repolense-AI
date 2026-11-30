@@ -613,3 +613,13 @@ FAIL and BLOCKED outcomes. The candidate remains a disposable unapproved
 artifact because semantic/hybrid and PostgreSQL/pgvector quality are not
 verified. CI workflow activation is intentionally deferred until the owner
 approves and commits a separate immutable baseline reference.
+
+## Phase 3.2.4 monitoring and telemetry — 2026-11-30
+
+**PASS within offline monitoring scope** — Added a deterministic summary CLI for
+existing evaluation reports and promotion decisions. It validates provenance,
+reports coverage/pass rates/failure categories/regressions, excludes sensitive
+content, and preserves canonical identities. No production dashboard,
+Prometheus/Grafana, database migration, provider behavior, or hosted
+observability was added. Semantic/hybrid and PostgreSQL/pgvector monitoring
+remain unverified; production monitoring is not claimed.
