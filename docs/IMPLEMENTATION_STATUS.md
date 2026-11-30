@@ -589,3 +589,14 @@ credentials and local paths and have a canonical SHA-256 identity. Semantic
 and hybrid modes are explicitly reported unsupported without a verified
 PostgreSQL/pgvector index rather than silently substituted. Baseline comparison
 and CI quality gates remain Phase 3.2.3 scope.
+
+## Phase 3.2.3 promotion gates — 2026-11-29
+
+**PARTIAL — offline comparison implemented; CI activation blocked** — Added
+strict baseline/candidate report compatibility checks, deterministic PASS/FAIL/
+BLOCKED decisions, a versioned promotion policy, regression and coverage gates,
+and a sanitized CLI. Focused promotion, runner and manifest tests passed; no
+external services or databases were used. CI was intentionally not changed
+because the repository does not yet contain a separately approved immutable
+baseline report. Establishing and reviewing that reference is required before
+activating a GitHub Actions quality gate. Phase 3.2 remains incomplete.
