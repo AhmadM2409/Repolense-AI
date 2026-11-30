@@ -1,0 +1,496 @@
+{
+  "aggregate_metrics": {
+    "faithfulness_score": 0.0,
+    "overall_score": 0.08997740299823632,
+    "relevance_score": 0.17995480599647265
+  },
+  "cases": [
+    {
+      "actual_evidence_ids": [
+        "auth/passwords.py",
+        "search/citations.py"
+      ],
+      "case_id": "q01",
+      "category": "symbol",
+      "expected_evidence_ids": [
+        "auth/passwords.py"
+      ],
+      "failure_category": null,
+      "metrics": {
+        "faithfulness_score": 0.0,
+        "overall_score": 0.0,
+        "relevance_score": 0.0
+      },
+      "missing_evidence_ids": [],
+      "mode": "keyword",
+      "passed": true,
+      "unexpected_evidence_ids": []
+    },
+    {
+      "actual_evidence_ids": [
+        "auth/tokens.py",
+        "security/ownership.py"
+      ],
+      "case_id": "q02",
+      "category": "function",
+      "expected_evidence_ids": [
+        "auth/tokens.py"
+      ],
+      "failure_category": null,
+      "metrics": {
+        "faithfulness_score": 0.0,
+        "overall_score": 0.041666666666666664,
+        "relevance_score": 0.08333333333333333
+      },
+      "missing_evidence_ids": [],
+      "mode": "keyword",
+      "passed": true,
+      "unexpected_evidence_ids": []
+    },
+    {
+      "actual_evidence_ids": [
+        "auth/principal.py"
+      ],
+      "case_id": "q03",
+      "category": "security",
+      "expected_evidence_ids": [
+        "auth/principal.py"
+      ],
+      "failure_category": null,
+      "metrics": {
+        "faithfulness_score": 0.0,
+        "overall_score": 0.1,
+        "relevance_score": 0.2
+      },
+      "missing_evidence_ids": [],
+      "mode": "keyword",
+      "passed": true,
+      "unexpected_evidence_ids": []
+    },
+    {
+      "actual_evidence_ids": [
+        "security/ownership.py",
+        "auth/principal.py",
+        "jobs/retry.py",
+        "github/revision.py",
+        "search/fusion.py",
+        "cache/response.py"
+      ],
+      "case_id": "q04",
+      "category": "security",
+      "expected_evidence_ids": [
+        "security/ownership.py"
+      ],
+      "failure_category": null,
+      "metrics": {
+        "faithfulness_score": 0.0,
+        "overall_score": 0.0625,
+        "relevance_score": 0.125
+      },
+      "missing_evidence_ids": [],
+      "mode": "keyword",
+      "passed": true,
+      "unexpected_evidence_ids": []
+    },
+    {
+      "actual_evidence_ids": [
+        "database/transactions.py",
+        "database/pool.py",
+        "cache/response.py",
+        "jobs/leases.py",
+        "auth/passwords.py"
+      ],
+      "case_id": "q05",
+      "category": "database",
+      "expected_evidence_ids": [
+        "database/transactions.py"
+      ],
+      "failure_category": null,
+      "metrics": {
+        "faithfulness_score": 0.0,
+        "overall_score": 0.11666666666666665,
+        "relevance_score": 0.2333333333333333
+      },
+      "missing_evidence_ids": [],
+      "mode": "keyword",
+      "passed": true,
+      "unexpected_evidence_ids": []
+    },
+    {
+      "actual_evidence_ids": [
+        "database/pool.py",
+        "database/transactions.py",
+        "settings/secrets.py",
+        "auth/tokens.py",
+        "github/revision.py",
+        "security/ownership.py"
+      ],
+      "case_id": "q06",
+      "category": "database",
+      "expected_evidence_ids": [
+        "database/pool.py"
+      ],
+      "failure_category": null,
+      "metrics": {
+        "faithfulness_score": 0.0,
+        "overall_score": 0.09523809523809523,
+        "relevance_score": 0.19047619047619047
+      },
+      "missing_evidence_ids": [],
+      "mode": "keyword",
+      "passed": true,
+      "unexpected_evidence_ids": []
+    },
+    {
+      "actual_evidence_ids": [
+        "settings/secrets.py",
+        "auth/tokens.py",
+        "cache/response.py"
+      ],
+      "case_id": "q07",
+      "category": "configuration",
+      "expected_evidence_ids": [
+        "settings/secrets.py"
+      ],
+      "failure_category": null,
+      "metrics": {
+        "faithfulness_score": 0.0,
+        "overall_score": 0.0,
+        "relevance_score": 0.0
+      },
+      "missing_evidence_ids": [],
+      "mode": "keyword",
+      "passed": true,
+      "unexpected_evidence_ids": []
+    },
+    {
+      "actual_evidence_ids": [
+        "github/revision.py",
+        "search/citations.py"
+      ],
+      "case_id": "q08",
+      "category": "revision",
+      "expected_evidence_ids": [
+        "github/revision.py"
+      ],
+      "failure_category": null,
+      "metrics": {
+        "faithfulness_score": 0.0,
+        "overall_score": 0.16666666666666666,
+        "relevance_score": 0.3333333333333333
+      },
+      "missing_evidence_ids": [],
+      "mode": "keyword",
+      "passed": true,
+      "unexpected_evidence_ids": []
+    },
+    {
+      "actual_evidence_ids": [
+        "github/paths.py",
+        "security/ownership.py"
+      ],
+      "case_id": "q09",
+      "category": "paths",
+      "expected_evidence_ids": [
+        "github/paths.py"
+      ],
+      "failure_category": null,
+      "metrics": {
+        "faithfulness_score": 0.0,
+        "overall_score": 0.0,
+        "relevance_score": 0.0
+      },
+      "missing_evidence_ids": [],
+      "mode": "keyword",
+      "passed": true,
+      "unexpected_evidence_ids": []
+    },
+    {
+      "actual_evidence_ids": [
+        "jobs/retry.py",
+        "cache/response.py",
+        "auth/principal.py",
+        "jobs/leases.py",
+        "database/pool.py",
+        "search/fusion.py"
+      ],
+      "case_id": "q10",
+      "category": "errors",
+      "expected_evidence_ids": [
+        "jobs/retry.py"
+      ],
+      "failure_category": null,
+      "metrics": {
+        "faithfulness_score": 0.0,
+        "overall_score": 0.09722222222222221,
+        "relevance_score": 0.19444444444444442
+      },
+      "missing_evidence_ids": [],
+      "mode": "keyword",
+      "passed": true,
+      "unexpected_evidence_ids": []
+    },
+    {
+      "actual_evidence_ids": [
+        "security/ownership.py",
+        "jobs/leases.py",
+        "cache/response.py",
+        "github/revision.py",
+        "auth/principal.py",
+        "settings/secrets.py"
+      ],
+      "case_id": "q11",
+      "category": "workers",
+      "expected_evidence_ids": [
+        "jobs/leases.py"
+      ],
+      "failure_category": null,
+      "metrics": {
+        "faithfulness_score": 0.0,
+        "overall_score": 0.08333333333333333,
+        "relevance_score": 0.16666666666666666
+      },
+      "missing_evidence_ids": [],
+      "mode": "keyword",
+      "passed": true,
+      "unexpected_evidence_ids": []
+    },
+    {
+      "actual_evidence_ids": [
+        "jobs/cancellation.py",
+        "jobs/leases.py",
+        "auth/tokens.py",
+        "github/revision.py",
+        "database/transactions.py",
+        "security/ownership.py"
+      ],
+      "case_id": "q12",
+      "category": "workers",
+      "expected_evidence_ids": [
+        "jobs/cancellation.py"
+      ],
+      "failure_category": null,
+      "metrics": {
+        "faithfulness_score": 0.0,
+        "overall_score": 0.09722222222222221,
+        "relevance_score": 0.19444444444444442
+      },
+      "missing_evidence_ids": [],
+      "mode": "keyword",
+      "passed": true,
+      "unexpected_evidence_ids": []
+    },
+    {
+      "actual_evidence_ids": [
+        "search/fusion.py"
+      ],
+      "case_id": "q13",
+      "category": "ranking",
+      "expected_evidence_ids": [
+        "search/fusion.py"
+      ],
+      "failure_category": null,
+      "metrics": {
+        "faithfulness_score": 0.0,
+        "overall_score": 0.0,
+        "relevance_score": 0.0
+      },
+      "missing_evidence_ids": [],
+      "mode": "keyword",
+      "passed": true,
+      "unexpected_evidence_ids": []
+    },
+    {
+      "actual_evidence_ids": [
+        "search/citations.py",
+        "auth/passwords.py",
+        "github/revision.py",
+        "database/transactions.py",
+        "github/paths.py",
+        "http/errors.py",
+        "auth/tokens.py",
+        "jobs/leases.py",
+        "database/pool.py",
+        "search/fusion.py"
+      ],
+      "case_id": "q14",
+      "category": "citations",
+      "expected_evidence_ids": [
+        "search/citations.py"
+      ],
+      "failure_category": null,
+      "metrics": {
+        "faithfulness_score": 0.0,
+        "overall_score": 0.07142857142857142,
+        "relevance_score": 0.14285714285714285
+      },
+      "missing_evidence_ids": [],
+      "mode": "keyword",
+      "passed": true,
+      "unexpected_evidence_ids": []
+    },
+    {
+      "actual_evidence_ids": [
+        "github/paths.py",
+        "auth/principal.py",
+        "http/errors.py",
+        "database/transactions.py",
+        "settings/secrets.py"
+      ],
+      "case_id": "q15",
+      "category": "errors",
+      "expected_evidence_ids": [
+        "http/errors.py"
+      ],
+      "failure_category": null,
+      "metrics": {
+        "faithfulness_score": 0.0,
+        "overall_score": 0.016666666666666666,
+        "relevance_score": 0.03333333333333333
+      },
+      "missing_evidence_ids": [],
+      "mode": "keyword",
+      "passed": true,
+      "unexpected_evidence_ids": []
+    },
+    {
+      "actual_evidence_ids": [
+        "cache/response.py"
+      ],
+      "case_id": "q16",
+      "category": "ambiguous",
+      "expected_evidence_ids": [
+        "cache/response.py"
+      ],
+      "failure_category": null,
+      "metrics": {
+        "faithfulness_score": 0.0,
+        "overall_score": 0.5,
+        "relevance_score": 1.0
+      },
+      "missing_evidence_ids": [],
+      "mode": "keyword",
+      "passed": true,
+      "unexpected_evidence_ids": []
+    },
+    {
+      "actual_evidence_ids": [
+        "jobs/leases.py",
+        "auth/tokens.py",
+        "auth/principal.py",
+        "auth/passwords.py",
+        "github/paths.py",
+        "cache/response.py",
+        "settings/secrets.py",
+        "http/errors.py",
+        "database/pool.py",
+        "search/fusion.py"
+      ],
+      "case_id": "q17",
+      "category": "multi_file",
+      "expected_evidence_ids": [
+        "auth/tokens.py",
+        "auth/principal.py"
+      ],
+      "failure_category": null,
+      "metrics": {
+        "faithfulness_score": 0.0,
+        "overall_score": 0.09285714285714285,
+        "relevance_score": 0.1857142857142857
+      },
+      "missing_evidence_ids": [],
+      "mode": "keyword",
+      "passed": true,
+      "unexpected_evidence_ids": []
+    },
+    {
+      "actual_evidence_ids": [
+        "auth/tokens.py",
+        "settings/secrets.py",
+        "github/paths.py",
+        "http/errors.py",
+        "jobs/leases.py",
+        "database/pool.py",
+        "search/fusion.py",
+        "search/citations.py"
+      ],
+      "case_id": "q18",
+      "category": "multi_file",
+      "expected_evidence_ids": [
+        "auth/tokens.py",
+        "settings/secrets.py"
+      ],
+      "failure_category": null,
+      "metrics": {
+        "faithfulness_score": 0.0,
+        "overall_score": 0.078125,
+        "relevance_score": 0.15625
+      },
+      "missing_evidence_ids": [],
+      "mode": "keyword",
+      "passed": true,
+      "unexpected_evidence_ids": []
+    },
+    {
+      "actual_evidence_ids": [],
+      "case_id": "q19",
+      "category": "no_answer",
+      "expected_evidence_ids": [],
+      "failure_category": null,
+      "metrics": {
+        "faithfulness_score": 0.0,
+        "overall_score": 0.0,
+        "relevance_score": 0.0
+      },
+      "missing_evidence_ids": [],
+      "mode": "keyword",
+      "passed": true,
+      "unexpected_evidence_ids": []
+    },
+    {
+      "actual_evidence_ids": [],
+      "case_id": "q20",
+      "category": "no_answer",
+      "expected_evidence_ids": [],
+      "failure_category": null,
+      "metrics": {
+        "faithfulness_score": 0.0,
+        "overall_score": 0.0,
+        "relevance_score": 0.0
+      },
+      "missing_evidence_ids": [],
+      "mode": "keyword",
+      "passed": true,
+      "unexpected_evidence_ids": []
+    }
+  ],
+  "code_revision": "2b492ef1a85c5a21e254f3dbdb8bf0c69e2ac056",
+  "failure_categories": [],
+  "fixture_sha256": "01e2542f6120df346e950cee83cb63113e681321d69d4c3d6480374d9d3eac87",
+  "manifest_id": "74513e466ef149068112ea18451b85fdd23c26c202aef89b8f9eeac48c32668f",
+  "report_id": "f32b911df6e95add5e2a3754e5b3810bca9049a12ca4f8e7a53b5ed34edfd9d8",
+  "retrieval_config": {
+    "chunking_version": "fixture-document-v1",
+    "max_candidates": 10,
+    "ranking_version": "bm25-v1",
+    "top_k": 10
+  },
+  "retrieval_mode": "keyword",
+  "runner_version": "1",
+  "schema_version": 1,
+  "scorer_id": "rag-eval-suite",
+  "scorer_version": "1",
+  "scoring": {
+    "keyword_version": "keyword-bm25-positive-idf-v1",
+    "suite": "rag-eval-suite"
+  },
+  "status": "completed",
+  "summary": {
+    "executed_cases": 20,
+    "failed_cases": 0,
+    "infrastructure_failures": 0,
+    "passed_cases": 20,
+    "skipped_cases": 0,
+    "total_cases": 20
+  }
+}

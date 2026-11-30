@@ -592,11 +592,24 @@ and CI quality gates remain Phase 3.2.3 scope.
 
 ## Phase 3.2.3 promotion gates — 2026-11-29
 
-**PARTIAL — offline comparison implemented; CI activation blocked** — Added
+**LOCALLY COMPLETE for keyword scope; hosted CI pending** — Added
 strict baseline/candidate report compatibility checks, deterministic PASS/FAIL/
 BLOCKED decisions, a versioned promotion policy, regression and coverage gates,
 and a sanitized CLI. Focused promotion, runner and manifest tests passed; no
 external services or databases were used. CI was intentionally not changed
-because the repository does not yet contain a separately approved immutable
-baseline report. Establishing and reviewing that reference is required before
-activating a GitHub Actions quality gate. Phase 3.2 remains incomplete.
+The approved immutable keyword baseline is committed at
+`tests/fixtures/baselines/retrieval_keyword_v1.json`, and CI now contains a
+dedicated offline quality-gate job. Hosted GitHub Actions verification is
+pending branch push. Semantic/hybrid and PostgreSQL/pgvector evaluation remain
+unsupported in CI; Phase 3.2 is not complete.
+
+## Phase 3.2.3 baseline approval package — 2026-11-30
+
+**READY FOR HUMAN APPROVAL — not approved or CI-active** — Generated two
+byte-identical keyword baseline reports from the committed manifest and fixture.
+All 20 synthetic cases passed with 100% coverage; report identity and fixture
+digest were verified, and promotion sanity checks returned the expected PASS,
+FAIL and BLOCKED outcomes. The candidate remains a disposable unapproved
+artifact because semantic/hybrid and PostgreSQL/pgvector quality are not
+verified. CI workflow activation is intentionally deferred until the owner
+approves and commits a separate immutable baseline reference.

@@ -18,6 +18,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  retrieval-quality:
+    name: Deterministic retrieval quality gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install evaluation dependencies
+        run: pip install -e .
+      - name: Validate manifest and run keyword evaluation
+        run: >-
+          python scripts/run_retrieval_evaluation.py
+          tests/fixtures/retrieval_quality.manifest.json
+          tests/fixtures/retrieval_quality.json
+          --output "$RUNNER_TEMP/retrieval-candidate.json"
+      - name: Compare against approved baseline
+        run: >-
+          python scripts/evaluate_promotion.py
+          tests/fixtures/baselines/retrieval_keyword_v1.json
+          "$RUNNER_TEMP/retrieval-candidate.json"
+          tests/fixtures/retrieval_promotion.policy.json
+          --output "$RUNNER_TEMP/retrieval-decision.json"
+
   lint:
     runs-on: ubuntu-latest
     steps:

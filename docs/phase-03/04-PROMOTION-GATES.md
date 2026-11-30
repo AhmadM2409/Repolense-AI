@@ -1,7 +1,7 @@
 # Phase 3.2.3 — Automated Promotion Gates
 
-Status: **PARTIAL — comparison and policy implementation complete; CI activation
-blocked pending an explicitly approved baseline report.**
+Status: **Locally complete for keyword evaluation; hosted CI verification
+pending branch push.**
 
 ## Comparison contract
 
@@ -36,15 +36,14 @@ Existing output files are never overwritten.
 
 ## CI status and baseline approval
 
-The current repository has no separately committed, explicitly approved
-baseline report. The Phase 3.2.2 report was generated as an evaluation artifact,
-not approved as a promotion reference. Therefore the GitHub Actions workflow
-was intentionally not modified: activating the gate now would compare a
-candidate against an untrusted or self-generated baseline. Phase 3.2.3 CI
-activation requires a review-approved report committed through the normal
-change process. Semantic and hybrid modes remain unsupported by offline CI
-without verified indexes. No hosted inference, database, or new infrastructure
-is required by the comparison itself.
+The approved reference is committed at
+`tests/fixtures/baselines/retrieval_keyword_v1.json`. The
+`retrieval-quality` GitHub Actions job generates a temporary candidate with the
+existing runner, compares it against that immutable baseline and policy, and
+fails on FAIL or BLOCKED. It uses repository-relative paths, Python
+dependencies and temporary files only. Semantic and hybrid modes remain
+unsupported by offline CI without verified indexes. Hosted CI verification is
+pending branch push.
 
 ## Security and limitations
 
