@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -85,7 +86,7 @@ def load_policy(path: str | Path) -> PromotionPolicy:
     return PromotionPolicy.from_mapping(json.loads(Path(path).read_text(encoding="utf-8")))
 
 
-def _validate_report(report: dict[str, Any]) -> None:
+def _validate_report(report: dict[str, Any], fixture_path: str | Path | None = None) -> None:
     required = {
         "report_id",
         "runner_version",
@@ -118,6 +119,80 @@ def _validate_report(report: dict[str, Any]) -> None:
             case.get("failure_category"), (str, type(None))
         ):
             raise ValueError("evaluation report case outcome is invalid")
+    if report.get("runner_version") != "1":
+        raise ValueError("unsupported evaluation runner version")
+    scoring = report.get("scoring")
+    if not isinstance(scoring, dict) or scoring.get("suite") != "rag-eval-suite":
+        raise ValueError("unsupported evaluation scoring provenance")
+    fixture_path = (
+        fixture_path or Path(__file__).parents[2] / "tests" / "fixtures" / "retrieval_quality.json"
+    )
+    try:
+        fixture = json.loads(Path(fixture_path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError("verified evaluation fixture is unavailable") from exc
+    if sha256_bytes(Path(fixture_path).read_bytes()) != report["fixture_sha256"]:
+        raise ValueError("evaluation report fixture identity is not verified")
+    queries = {item["id"]: item for item in fixture.get("queries", [])}
+    documents = fixture.get("documents", {})
+    if {case["case_id"] for case in report["cases"]} != set(queries):
+        raise ValueError("evaluation report case set does not match verified fixture")
+    passed = failed = skipped = 0
+    for case in report["cases"]:
+        expected = queries[case["case_id"]].get("relevant", [])
+        if case.get("expected_evidence_ids") != expected:
+            raise ValueError("evaluation report expected evidence contradicts fixture")
+        actual = case.get("actual_evidence_ids")
+        if not isinstance(actual, list) or any(item not in documents for item in actual):
+            raise ValueError("evaluation report contains unknown evidence")
+        missing = sorted(set(expected) - set(actual))
+        # The evaluator treats extra candidates as permitted for positive cases.
+        # It records unexpected evidence only for negative/no-answer cases.
+        unexpected = sorted(set(actual) - set(expected)) if not expected else []
+        if set(case.get("missing_evidence_ids", [])) != set(missing) or set(
+            case.get("unexpected_evidence_ids", [])
+        ) != set(unexpected):
+            raise ValueError("evaluation report evidence accounting is inconsistent")
+        expected_passed = not missing if expected else not actual
+        if case.get("passed") != expected_passed:
+            raise ValueError("evaluation report outcome contradicts evidence")
+        if expected_passed:
+            if case.get("failure_category") is not None:
+                raise ValueError("passed case has a failure category")
+            passed += 1
+        else:
+            failed += 1
+            if not case.get("failure_category"):
+                raise ValueError("failed case is missing a failure category")
+        metrics = case.get("metrics")
+        if metrics is not None and (
+            not isinstance(metrics, dict)
+            or any(
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+                for value in metrics.values()
+                if value is not None
+            )
+        ):
+            raise ValueError("evaluation report metrics are invalid")
+    summary = report["summary"]
+    required_summary = {
+        "total_cases",
+        "executed_cases",
+        "passed_cases",
+        "failed_cases",
+        "skipped_cases",
+        "infrastructure_failures",
+    }
+    if set(summary) != required_summary or summary["total_cases"] != len(queries):
+        raise ValueError("evaluation report summary is invalid")
+    if summary["executed_cases"] + summary["skipped_cases"] != summary["total_cases"]:
+        raise ValueError("evaluation report execution totals are inconsistent")
+    if summary["passed_cases"] != passed or summary["failed_cases"] != failed:
+        raise ValueError("evaluation report summary contradicts case outcomes")
+    if summary["infrastructure_failures"] < 0 or summary["skipped_cases"] != skipped:
+        raise ValueError("evaluation report coverage is invalid")
 
 
 def compare_reports(

@@ -3,11 +3,19 @@
 from __future__ import annotations
 
 import hashlib
+import json
+from pathlib import Path
 from typing import Any
 
 from .manifest import _canonical
 from .monitoring import summarize
+from .offline_runner import run_evaluation
 from .promotion import PromotionPolicy, _validate_report, compare_reports
+
+_ROOT = Path(__file__).parents[2]
+_APPROVED_MANIFEST = _ROOT / "tests" / "fixtures" / "retrieval_quality.manifest.json"
+_APPROVED_FIXTURE = _ROOT / "tests" / "fixtures" / "retrieval_quality.json"
+_APPROVED_REPORT = _ROOT / "tests" / "fixtures" / "baselines" / "retrieval_keyword_v1.json"
 
 
 def analyze_drift(
@@ -34,7 +42,7 @@ def analyze_drift(
         "metrics": {
             "baseline_pass_rate": _rate(base_summary),
             "candidate_pass_rate": _rate(candidate_summary),
-            "pass_rate_delta": _rate(candidate_summary) - _rate(base_summary),
+            "pass_rate_delta": _delta(_rate(candidate_summary), _rate(base_summary)),
             "baseline_coverage": _coverage(base_summary),
             "candidate_coverage": _coverage(candidate_summary),
             "failed_case_delta": candidate_summary.get("failed_cases", 0)
@@ -64,7 +72,9 @@ def compare_history(reports: list[dict[str, Any]], policy: PromotionPolicy) -> d
         "observations": observations,
         "monitoring_summary_id": monitoring["summary_id"],
     }
-    if any(item["status"] == "REGRESSION" for item in observations):
+    if result["status"] != "BLOCKED" and any(
+        item["status"] == "REGRESSION" for item in observations
+    ):
         result["status"] = "REGRESSION"
     result["drift_id"] = hashlib.sha256(_canonical(result).encode()).hexdigest()
     return result
@@ -76,10 +86,15 @@ def verify_rollback(
     """Verify rejected-candidate to approved-reference transition offline."""
     _validate_report(approved)
     _validate_report(rejected)
+    trusted = json.loads(_APPROVED_REPORT.read_text(encoding="utf-8"))
+    _validate_report(trusted)
+    if approved.get("report_id") != trusted.get("report_id"):
+        raise ValueError("rollback reference is not the approved baseline")
     rejection = compare_reports(approved, rejected, policy)
     if rejection["decision"] != "FAIL":
         raise ValueError("rollback drill requires a candidate rejected by policy")
-    restored = compare_reports(approved, approved, policy)
+    restored_report = run_evaluation(_APPROVED_MANIFEST, _APPROVED_FIXTURE).report
+    restored = compare_reports(approved, restored_report, policy)
     if restored["decision"] != "PASS":
         raise ValueError("approved rollback reference did not pass its own policy")
     result = {
@@ -89,6 +104,7 @@ def verify_rollback(
         "approved_reference_id": approved["report_id"],
         "rejection_decision": rejection["decision"],
         "rollback_decision": restored["decision"],
+        "restored_report_id": restored_report["report_id"],
         "production_action": "none",
     }
     result["rollback_id"] = hashlib.sha256(_canonical(result).encode()).hexdigest()
@@ -98,6 +114,12 @@ def verify_rollback(
 def _rate(summary: dict[str, Any]) -> float | None:
     executed = summary.get("executed_cases", 0)
     return summary.get("passed_cases", 0) / executed if executed else None
+
+
+def _delta(candidate: float | None, baseline: float | None) -> float | None:
+    if candidate is None or baseline is None:
+        return None
+    return candidate - baseline
 
 
 def _coverage(summary: dict[str, Any]) -> float | None:

@@ -45,8 +45,8 @@ def test_passing_case_regression_fails(report, policy):
     candidate["summary"]["failed_cases"] += 1
     _refresh(candidate)
     result = compare_reports(report, candidate, policy)
-    assert result["decision"] == "FAIL"
-    assert "quality_regression" in result["reason_codes"]
+    assert result["decision"] == "BLOCKED"
+    assert "invalid_report" in result["reason_codes"]
 
 
 def test_incompatible_mode_blocks(report, policy):

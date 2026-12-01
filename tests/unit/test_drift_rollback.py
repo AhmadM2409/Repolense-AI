@@ -1,11 +1,12 @@
 import copy
 import hashlib
+import json
 from pathlib import Path
 
 import pytest
 
 from rag.evaluator.drift import analyze_drift, compare_history, verify_rollback
-from rag.evaluator.manifest import _canonical
+from rag.evaluator.manifest import RetrievalEvaluationManifest, _canonical
 from rag.evaluator.offline_runner import run_evaluation
 from rag.evaluator.promotion import PromotionPolicy
 
@@ -30,6 +31,15 @@ def report():
     return run_evaluation(MANIFEST, FIXTURE).report
 
 
+def rejected_report():
+    raw = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    raw["retrieval_config"]["top_k"] = 1
+    raw.pop("manifest_id", None)
+    return run_evaluation(
+        MANIFEST, FIXTURE, manifest=RetrievalEvaluationManifest.from_mapping(raw)
+    ).report
+
+
 def refresh(value):
     body = dict(value)
     body.pop("report_id")
@@ -39,12 +49,7 @@ def refresh(value):
 def test_stable_and_regression_classification():
     baseline = report()
     assert analyze_drift(baseline, copy.deepcopy(baseline), POLICY)["status"] == "STABLE"
-    candidate = copy.deepcopy(baseline)
-    candidate["cases"][0]["passed"] = False
-    candidate["cases"][0]["failure_category"] = "missing_expected_evidence"
-    candidate["summary"]["passed_cases"] -= 1
-    candidate["summary"]["failed_cases"] += 1
-    refresh(candidate)
+    candidate = rejected_report()
     result = analyze_drift(baseline, candidate, POLICY)
     assert result["status"] == "REGRESSION"
     assert result["metrics"]["pass_rate_delta"] < 0
@@ -58,12 +63,7 @@ def test_history_and_insufficient_data():
 
 def test_rollback_requires_rejected_candidate_and_verifies_reference():
     baseline = report()
-    rejected = copy.deepcopy(baseline)
-    rejected["cases"][0]["passed"] = False
-    rejected["cases"][0]["failure_category"] = "missing_expected_evidence"
-    rejected["summary"]["passed_cases"] -= 1
-    rejected["summary"]["failed_cases"] += 1
-    refresh(rejected)
+    rejected = rejected_report()
     result = verify_rollback(baseline, rejected, POLICY)
     assert result["status"] == "VERIFIED"
     assert result["production_action"] == "none"

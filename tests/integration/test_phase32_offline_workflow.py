@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from rag.evaluator.drift import analyze_drift, verify_rollback
-from rag.evaluator.manifest import _canonical, load_manifest
+from rag.evaluator.manifest import RetrievalEvaluationManifest, _canonical, load_manifest
 from rag.evaluator.monitoring import summarize
 from rag.evaluator.offline_runner import run_evaluation
 from rag.evaluator.promotion import PromotionPolicy, compare_reports
@@ -32,6 +32,14 @@ def _refresh(report):
     report["report_id"] = hashlib.sha256(_canonical(body).encode()).hexdigest()
 
 
+def _narrow_candidate():
+    raw = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    raw["retrieval_config"]["top_k"] = 1
+    raw.pop("manifest_id", None)
+    manifest = RetrievalEvaluationManifest.from_mapping(raw)
+    return run_evaluation(MANIFEST_PATH, FIXTURE_PATH, manifest=manifest).report
+
+
 def test_complete_offline_evaluation_to_rollback_workflow():
     manifest = load_manifest(MANIFEST_PATH, FIXTURE_PATH)
     candidate = run_evaluation(MANIFEST_PATH, FIXTURE_PATH).report
@@ -40,17 +48,13 @@ def test_complete_offline_evaluation_to_rollback_workflow():
     assert candidate["manifest_id"] == manifest.manifest_id
     assert candidate["fixture_sha256"] == manifest.fixture_sha256
     assert compare_reports(baseline, candidate, policy)["decision"] == "PASS"
-    monitoring = summarize([baseline, candidate])
+    pass_decision = compare_reports(baseline, candidate, policy)
+    monitoring = summarize([baseline, candidate], [pass_decision])
     assert monitoring["runs"][0]["coverage"] == 1.0
-    assert monitoring["promotion_decisions"] == []
+    assert monitoring["promotion_decisions"][0]["decision"] == "PASS"
     assert analyze_drift(baseline, candidate, policy)["status"] == "STABLE"
 
-    rejected = copy.deepcopy(candidate)
-    rejected["cases"][0]["passed"] = False
-    rejected["cases"][0]["failure_category"] = "missing_expected_evidence"
-    rejected["summary"]["passed_cases"] -= 1
-    rejected["summary"]["failed_cases"] += 1
-    _refresh(rejected)
+    rejected = _narrow_candidate()
     assert compare_reports(baseline, rejected, policy)["decision"] == "FAIL"
     assert analyze_drift(baseline, rejected, policy)["status"] == "REGRESSION"
     assert verify_rollback(baseline, rejected, policy)["status"] == "VERIFIED"
@@ -64,7 +68,7 @@ def test_incompatible_provenance_blocks_entire_workflow():
     policy = _policy()
     assert compare_reports(baseline, candidate, policy)["decision"] == "BLOCKED"
     assert analyze_drift(baseline, candidate, policy)["status"] == "BLOCKED"
-    with pytest.raises(ValueError, match="rollback drill requires"):
+    with pytest.raises(ValueError, match="fixture identity|rollback drill requires"):
         verify_rollback(baseline, candidate, policy)
 
 

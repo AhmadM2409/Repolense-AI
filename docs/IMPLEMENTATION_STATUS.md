@@ -627,7 +627,8 @@ remain unverified; production monitoring is not claimed.
 ## Phase 3.2.5 drift detection and rollback — 2026-11-30
 
 **PASS within offline evaluation scope** — Added deterministic drift
-classification and a provenance-verified rejected-candidate rollback drill.
+classification and a provenance-verified rejected-candidate rollback drill
+bound to the committed baseline and fresh deterministic re-execution.
 Stable, regression, insufficient-data and blocked outcomes are distinct; no
 production configuration, database, deployment or automatic remediation is
 changed. Production drift monitoring and rollback remain unimplemented.
@@ -636,7 +637,7 @@ changed. Production drift monitoring and rollback remain unimplemented.
 
 **PASS for combined offline scope** — Added end-to-end integration coverage for
 manifest validation, evaluation, baseline promotion, monitoring, drift
-classification, failure handling and rollback verification. The CI contract is
+classification, genuine evaluator failure handling and fresh-execution rollback verification. The CI contract is
 checked without changing thresholds or enabling providers. Phase 3.2.5 and
 3.2.6 are ready for one combined pull request; production observability and
 automatic rollback remain unimplemented.

@@ -8,6 +8,7 @@ import pytest
 from rag.evaluator.manifest import _canonical
 from rag.evaluator.monitoring import summarize
 from rag.evaluator.offline_runner import run_evaluation
+from rag.evaluator.promotion import PromotionPolicy, compare_reports
 
 ROOT = Path(__file__).parents[1]
 MANIFEST = ROOT / "fixtures/retrieval_quality.manifest.json"
@@ -39,21 +40,15 @@ def test_incompatible_provenance_is_rejected(report):
 
 
 def test_promotion_decisions_are_summarized(report):
-    decision = {
-        "decision_id": "d1",
-        "decision": "BLOCKED",
-        "reason_codes": ["invalid_report"],
-        "regressions": ["q1"],
-    }
+    policy = PromotionPolicy.from_mapping({
+        "schema_version": 1, "policy_id": "test", "min_pass_rate": 1.0,
+        "max_regressions": 0, "max_failed_cases": 0,
+        "require_full_coverage": True, "require_evidence_integrity": True,
+        "zero_tolerance_categories": [],
+    })
+    decision = compare_reports(report, report, policy)
     result = summarize([report], [decision])
-    assert result["promotion_decisions"] == [
-        {
-            "decision_id": "d1",
-            "decision": "BLOCKED",
-            "reason_codes": ["invalid_report"],
-            "regression_count": 1,
-        }
-    ]
+    assert result["promotion_decisions"][0]["decision"] == "PASS"
 
 
 def test_invalid_decision_is_rejected(report):

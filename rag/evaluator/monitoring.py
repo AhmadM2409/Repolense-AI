@@ -10,6 +10,17 @@ from typing import Any
 from .manifest import _canonical
 from .promotion import _validate_report
 
+_REASON_CODES = {
+    "invalid_report",
+    "incompatible_provenance",
+    "missing_coverage",
+    "quality_regression",
+    "quality_threshold",
+    "evidence_integrity_failure",
+    "zero_tolerance_failure",
+    "pass_rate_below_minimum",
+}
+
 
 def load_json(path: str | Path) -> dict[str, Any]:
     value = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -42,6 +53,21 @@ def summarize(
     for decision in decisions:
         if decision.get("decision") not in {"PASS", "FAIL", "BLOCKED"}:
             raise ValueError("invalid promotion decision")
+        body = dict(decision)
+        supplied = body.pop("decision_id", None)
+        if (
+            not isinstance(supplied, str)
+            or hashlib.sha256(_canonical(body).encode()).hexdigest() != supplied
+        ):
+            raise ValueError("promotion decision identity is invalid")
+        report_ids = {report["report_id"] for report in reports}
+        if (
+            decision.get("baseline_report_id") not in report_ids
+            or decision.get("candidate_report_id") not in report_ids
+        ):
+            raise ValueError("promotion decision is unrelated to monitoring reports")
+        if any(code not in _REASON_CODES for code in decision.get("reason_codes", [])):
+            raise ValueError("promotion decision contains an unsupported reason code")
     records = []
     for report in reports:
         summary = report["summary"]
