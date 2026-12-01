@@ -623,3 +623,11 @@ content, and preserves canonical identities. No production dashboard,
 Prometheus/Grafana, database migration, provider behavior, or hosted
 observability was added. Semantic/hybrid and PostgreSQL/pgvector monitoring
 remain unverified; production monitoring is not claimed.
+
+## Phase 3.2.5 drift detection and rollback — 2026-11-30
+
+**PASS within offline evaluation scope** — Added deterministic drift
+classification and a provenance-verified rejected-candidate rollback drill.
+Stable, regression, insufficient-data and blocked outcomes are distinct; no
+production configuration, database, deployment or automatic remediation is
+changed. Production drift monitoring and rollback remain unimplemented.
