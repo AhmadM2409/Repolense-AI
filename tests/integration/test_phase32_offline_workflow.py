@@ -3,6 +3,8 @@
 import copy
 import hashlib
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -56,9 +58,14 @@ def test_complete_offline_evaluation_to_rollback_workflow():
     assert analyze_drift(baseline, candidate, policy)["status"] == "STABLE"
 
     rejected = _narrow_candidate()
-    assert compare_reports(baseline, rejected, policy)["decision"] == "FAIL"
+    rejected_decision = compare_reports(baseline, rejected, policy)
+    assert rejected_decision["decision"] == "FAIL"
+    rejected_monitoring = summarize([baseline, rejected], [rejected_decision])
+    assert rejected_monitoring["promotion_decisions"][0]["decision"] == "FAIL"
     assert analyze_drift(baseline, rejected, policy)["status"] == "REGRESSION"
-    assert verify_rollback(baseline, rejected, policy)["status"] == "VERIFIED"
+    rollback = verify_rollback(baseline, rejected, policy)
+    assert rollback["status"] == "VERIFIED"
+    assert rollback["restored_report_id"] == baseline["report_id"]
 
 
 def test_incompatible_provenance_blocks_entire_workflow():
@@ -73,6 +80,34 @@ def test_incompatible_provenance_blocks_entire_workflow():
         verify_rollback(baseline, candidate, policy)
 
 
+def test_fabricated_evidence_and_decisions_fail_closed():
+    baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
+    policy = _policy()
+    fabricated = copy.deepcopy(baseline)
+    fabricated["aggregate_metrics"] = {"unknown": "marker"}
+    fabricated["failure_categories"] = ["invented"]
+    fabricated["telemetry"] = {"duration_seconds": {"x": "marker"}}
+    _refresh(fabricated)
+    assert compare_reports(baseline, fabricated, policy)["decision"] == "BLOCKED"
+    with pytest.raises(ValueError):
+        summarize([fabricated])
+
+    rejected = _narrow_candidate()
+    decision = compare_reports(baseline, rejected, policy)
+    forged = copy.deepcopy(decision)
+    forged["decision"] = "PASS"
+    body = dict(forged)
+    body.pop("decision_id")
+    forged["decision_id"] = hashlib.sha256(_canonical(body).encode()).hexdigest()
+    with pytest.raises(ValueError, match="approved policy"):
+        summarize([baseline, rejected], [forged])
+
+    malformed = {"summary": None}
+    result = analyze_drift(baseline, malformed, policy)
+    assert result["status"] == "BLOCKED"
+    assert result["metrics"]["pass_rate_delta"] is None
+
+
 def test_ci_workflow_contains_offline_gate_without_publish_or_provider():
     workflow = yaml.safe_load(
         (ROOT.parent / ".github/workflows/ci.yml").read_text(encoding="utf-8")
@@ -83,6 +118,39 @@ def test_ci_workflow_contains_offline_gate_without_publish_or_provider():
     assert "scripts/evaluate_promotion.py" in commands
     assert "tests/fixtures/retrieval_quality.manifest.json" in commands
     assert "tests/fixtures/retrieval_promotion.policy.json" in commands
-    assert job["permissions"] if "permissions" in job else workflow["permissions"]
+    assert job.get("permissions", workflow.get("permissions")) == {"contents": "read"}
+    assert job.get("continue-on-error", False) is False
+    assert all(step.get("continue-on-error", False) is False for step in job["steps"])
+    assert {step["uses"] for step in job["steps"] if "uses" in step} == {
+        "actions/checkout@v4",
+        "actions/setup-python@v5",
+    }
     assert "push: true" not in commands
+    assert "|| true" not in commands
     assert "GEMINI_API_KEY" not in commands
+
+
+def test_rollback_cli_writes_structured_blocked_result(tmp_path):
+    output = tmp_path / "blocked.json"
+    completed = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT.parent / "scripts/verify_evaluation_rollback.py"),
+            str(BASELINE_PATH),
+            str(BASELINE_PATH),
+            "--policy",
+            str(POLICY_PATH),
+            "--output",
+            str(output),
+        ],
+        cwd=ROOT.parent,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 2
+    assert completed.stderr == ""
+    result = json.loads(output.read_text(encoding="utf-8"))
+    assert result["status"] == "BLOCKED"
+    assert result["reason_codes"] == ["verification_blocked"]
+    assert result["production_action"] == "none"

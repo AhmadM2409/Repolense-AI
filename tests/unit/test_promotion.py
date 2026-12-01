@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from rag.evaluator.manifest import RetrievalEvaluationManifest
 from rag.evaluator.offline_runner import run_evaluation
 from rag.evaluator.promotion import PromotionPolicy, _canonical, compare_reports
 
@@ -75,3 +76,42 @@ def test_policy_rejects_unknown_or_bad_fields():
 def test_private_content_is_not_in_decision(report, policy):
     result = compare_reports(report, report, policy)
     assert "auth/passwords.py" not in json.dumps(result)
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda value: value.__setitem__("aggregate_metrics", {"unknown": "marker"}),
+        lambda value: value.__setitem__("failure_categories", ["invented"]),
+        lambda value: value["cases"][0].__setitem__("metrics", None),
+        lambda value: value.__setitem__("telemetry", {"duration_seconds": {"x": "marker"}}),
+    ],
+)
+def test_rehashed_fabricated_report_is_blocked(report, policy, mutate):
+    candidate = copy.deepcopy(report)
+    mutate(candidate)
+    _refresh(candidate)
+    result = compare_reports(report, candidate, policy)
+    assert result["decision"] == "BLOCKED"
+    assert result["reason_codes"] == ["invalid_report"]
+
+
+def test_unsupported_manifest_provenance_is_blocked(report, policy):
+    candidate = copy.deepcopy(report)
+    manifest_raw = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    manifest_raw["code_revision"] = "unsupported-revision"
+    manifest_raw.pop("manifest_id", None)
+    candidate["manifest_id"] = RetrievalEvaluationManifest.from_mapping(
+        manifest_raw
+    ).manifest_id
+    candidate["code_revision"] = "unsupported-revision"
+    _refresh(candidate)
+    assert compare_reports(report, candidate, policy)["decision"] == "BLOCKED"
+
+
+def test_rehashed_incorrect_summary_is_blocked(report, policy):
+    candidate = copy.deepcopy(report)
+    candidate["summary"]["passed_cases"] -= 1
+    candidate["summary"]["failed_cases"] += 1
+    _refresh(candidate)
+    assert compare_reports(report, candidate, policy)["decision"] == "BLOCKED"

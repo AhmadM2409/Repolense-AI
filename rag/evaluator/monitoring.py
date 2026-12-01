@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .manifest import _canonical
-from .promotion import _validate_report
+from .promotion import _validate_report, compare_reports, load_policy
 
 _REASON_CODES = {
     "invalid_report",
@@ -20,6 +20,10 @@ _REASON_CODES = {
     "zero_tolerance_failure",
     "pass_rate_below_minimum",
 }
+_ROOT = Path(__file__).parents[2]
+_APPROVED_POLICY = _ROOT / "tests" / "fixtures" / "retrieval_promotion.policy.json"
+_AGGREGATE_METRICS = {"relevance_score", "faithfulness_score", "overall_score"}
+_FAILURE_CATEGORIES = {"missing_expected_evidence", "unexpected_evidence"}
 
 
 def load_json(path: str | Path) -> dict[str, Any]:
@@ -49,7 +53,9 @@ def summarize(
     }
     if len(provenance) != 1:
         raise ValueError("monitoring reports have incompatible provenance")
+    reports_by_id = {report["report_id"]: report for report in reports}
     decisions = decisions or []
+    approved_policy = load_policy(_APPROVED_POLICY)
     for decision in decisions:
         if decision.get("decision") not in {"PASS", "FAIL", "BLOCKED"}:
             raise ValueError("invalid promotion decision")
@@ -60,14 +66,20 @@ def summarize(
             or hashlib.sha256(_canonical(body).encode()).hexdigest() != supplied
         ):
             raise ValueError("promotion decision identity is invalid")
-        report_ids = {report["report_id"] for report in reports}
         if (
-            decision.get("baseline_report_id") not in report_ids
-            or decision.get("candidate_report_id") not in report_ids
+            decision.get("baseline_report_id") not in reports_by_id
+            or decision.get("candidate_report_id") not in reports_by_id
         ):
             raise ValueError("promotion decision is unrelated to monitoring reports")
         if any(code not in _REASON_CODES for code in decision.get("reason_codes", [])):
             raise ValueError("promotion decision contains an unsupported reason code")
+        expected = compare_reports(
+            reports_by_id[decision["baseline_report_id"]],
+            reports_by_id[decision["candidate_report_id"]],
+            approved_policy,
+        )
+        if decision != expected:
+            raise ValueError("promotion decision does not match approved policy evaluation")
     records = []
     for report in reports:
         summary = report["summary"]
@@ -95,9 +107,17 @@ def summarize(
                     if summary.get("executed_cases")
                     else None
                 ),
-                "failure_categories": report.get("failure_categories", []),
-                "aggregate_metrics": report.get("aggregate_metrics", {}),
-                "execution_duration_seconds": report.get("telemetry", {}).get("duration_seconds"),
+                "failure_categories": [
+                    value
+                    for value in report["failure_categories"]
+                    if value in _FAILURE_CATEGORIES
+                ],
+                "aggregate_metrics": {
+                    key: report["aggregate_metrics"][key]
+                    for key in sorted(_AGGREGATE_METRICS)
+                },
+                "execution_duration_seconds": None,
+                "generation_faithfulness_score": None,
             }
         )
     output = {

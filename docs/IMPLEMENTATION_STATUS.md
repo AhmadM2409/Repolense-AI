@@ -641,3 +641,11 @@ classification, genuine evaluator failure handling and fresh-execution rollback 
 checked without changing thresholds or enabling providers. Phase 3.2.5 and
 3.2.6 are ready for one combined pull request; production observability and
 automatic rollback remain unimplemented.
+
+Final security remediation validates the complete supported keyword report by
+recomputing retrieval evidence, outcomes, metrics, summaries and provenance;
+self-rehashed fabricated reports are `BLOCKED`. Monitoring recomputes decisions
+under the approved policy, drift returns structured blocked results for malformed
+evidence, and rollback failures emit sanitized JSON with exit code 2. These are
+deterministic offline guarantees only—not cryptographic proof of external
+execution, production model monitoring, or automatic production rollback.

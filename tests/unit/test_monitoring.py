@@ -13,6 +13,7 @@ from rag.evaluator.promotion import PromotionPolicy, compare_reports
 ROOT = Path(__file__).parents[1]
 MANIFEST = ROOT / "fixtures/retrieval_quality.manifest.json"
 FIXTURE = ROOT / "fixtures/retrieval_quality.json"
+POLICY_RAW = json.loads((ROOT / "fixtures/retrieval_promotion.policy.json").read_text())
 
 
 @pytest.fixture
@@ -35,17 +36,12 @@ def test_incompatible_provenance_is_rejected(report):
     body = dict(candidate)
     body.pop("report_id")
     candidate["report_id"] = hashlib.sha256(_canonical(body).encode()).hexdigest()
-    with pytest.raises(ValueError, match="unsupported evaluation configuration"):
+    with pytest.raises(ValueError, match="unsupported evaluation report schema or mode"):
         summarize([report, candidate])
 
 
 def test_promotion_decisions_are_summarized(report):
-    policy = PromotionPolicy.from_mapping({
-        "schema_version": 1, "policy_id": "test", "min_pass_rate": 1.0,
-        "max_regressions": 0, "max_failed_cases": 0,
-        "require_full_coverage": True, "require_evidence_integrity": True,
-        "zero_tolerance_categories": [],
-    })
+    policy = PromotionPolicy.from_mapping(POLICY_RAW)
     decision = compare_reports(report, report, policy)
     result = summarize([report], [decision])
     assert result["promotion_decisions"][0]["decision"] == "PASS"
@@ -54,3 +50,35 @@ def test_promotion_decisions_are_summarized(report):
 def test_invalid_decision_is_rejected(report):
     with pytest.raises(ValueError):
         summarize([report], [{"decision": "UNKNOWN"}])
+
+
+def test_rehashed_forged_fail_to_pass_decision_is_rejected(report):
+    raw = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    raw["retrieval_config"]["top_k"] = 1
+    raw.pop("manifest_id", None)
+    from rag.evaluator.manifest import RetrievalEvaluationManifest
+
+    candidate = run_evaluation(
+        MANIFEST, FIXTURE, manifest=RetrievalEvaluationManifest.from_mapping(raw)
+    ).report
+    policy = PromotionPolicy.from_mapping(POLICY_RAW)
+    decision = compare_reports(report, candidate, policy)
+    assert decision["decision"] == "FAIL"
+    forged = copy.deepcopy(decision)
+    forged["decision"] = "PASS"
+    body = dict(forged)
+    body.pop("decision_id")
+    forged["decision_id"] = hashlib.sha256(_canonical(body).encode()).hexdigest()
+    with pytest.raises(ValueError, match="approved policy"):
+        summarize([report, candidate], [forged])
+
+
+def test_monitoring_rejects_arbitrary_metrics_and_duration(report):
+    candidate = copy.deepcopy(report)
+    candidate["aggregate_metrics"] = {"unknown": "marker"}
+    candidate["telemetry"] = {"duration_seconds": {"x": "marker"}}
+    body = dict(candidate)
+    body.pop("report_id")
+    candidate["report_id"] = hashlib.sha256(_canonical(body).encode()).hexdigest()
+    with pytest.raises(ValueError):
+        summarize([candidate])

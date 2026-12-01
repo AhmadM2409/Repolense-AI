@@ -5,10 +5,14 @@ pending branch push.**
 
 ## Comparison contract
 
-`rag/evaluator/promotion.py` validates report identity, runner schema, fixture
-digest, scorer identity/version, retrieval mode and the complete case set before
-comparing results. Manifest identities may differ when ranking configuration or
-code revision changes; the shared fixture, scorer, mode and case set must not.
+`rag/evaluator/promotion.py` validates report identity, manifest identity,
+runner/schema versions, fixture bytes and digest, scorer, supported ranking
+configuration and the complete case set before comparing results. For the
+supported deterministic keyword contract it independently reconstructs
+retrieved evidence, outcomes, failure categories, per-case metrics, aggregate
+metrics and execution totals. Manifest identities may differ only for supported
+ranking-limit changes; the fixture, code revision, scorer, mode and algorithm
+provenance must not.
 Invalid or incompatible provenance produces `BLOCKED`, never a quality score.
 
 The comparator detects previously passing cases that regress, failed-case and
@@ -47,7 +51,9 @@ pending branch push.
 
 ## Security and limitations
 
-Reports are identity-checked and sanitized before comparison. The gate does not
+Reports are reconstructed and validated, not trusted merely because their
+self-hash is consistent. Unsupported, missing, null or invented report fields
+produce `BLOCKED`. The gate does not
 read tenant content or credentials and does not mutate production configuration.
 It does not add latency, cost, model, deployment, or telemetry criteria; those
 are deferred to later milestones. A human must approve any promotion.

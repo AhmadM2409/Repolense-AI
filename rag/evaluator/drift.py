@@ -25,7 +25,27 @@ def analyze_drift(
     """Classify comparable candidate quality relative to the approved baseline."""
     decision = compare_reports(baseline, candidate, policy)
     if decision["decision"] == "BLOCKED":
-        status = "BLOCKED"
+        result = {
+            "drift_schema_version": 1,
+            "status": "BLOCKED",
+            "baseline_report_id": baseline.get("report_id") if isinstance(baseline, dict) else None,
+            "candidate_report_id": (
+                candidate.get("report_id") if isinstance(candidate, dict) else None
+            ),
+            "promotion_decision": "BLOCKED",
+            "reason_codes": decision.get("reason_codes", []),
+            "regressions": [],
+            "metrics": {
+                "baseline_pass_rate": None,
+                "candidate_pass_rate": None,
+                "pass_rate_delta": None,
+                "baseline_coverage": None,
+                "candidate_coverage": None,
+                "failed_case_delta": None,
+            },
+        }
+        result["drift_id"] = hashlib.sha256(_canonical(result).encode()).hexdigest()
+        return result
     elif decision["decision"] == "FAIL":
         status = "REGRESSION"
     else:
@@ -59,11 +79,8 @@ def compare_history(reports: list[dict[str, Any]], policy: PromotionPolicy) -> d
     if len(reports) < 2:
         return {"status": "INSUFFICIENT_DATA", "observations": len(reports)}
     try:
-        for report in reports:
-            _validate_report(report)
         approved = json.loads(_APPROVED_REPORT.read_text(encoding="utf-8"))
         _validate_report(approved)
-        monitoring = summarize(reports)
     except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
         result = {
             "drift_schema_version": 1,
@@ -73,17 +90,22 @@ def compare_history(reports: list[dict[str, Any]], policy: PromotionPolicy) -> d
         }
         result["drift_id"] = hashlib.sha256(_canonical(result).encode()).hexdigest()
         return result
-    observations = []
-    for current in reports:
-        observations.append(analyze_drift(approved, current, policy))
+    observations = [analyze_drift(approved, current, policy) for current in reports]
+    monitoring_id = None
+    monitoring_blocked = False
+    if not any(item["status"] == "BLOCKED" for item in observations):
+        try:
+            monitoring_id = summarize(reports)["summary_id"]
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            monitoring_blocked = True
     result = {
         "drift_schema_version": 1,
         "status": "BLOCKED"
-        if any(item["status"] == "BLOCKED" for item in observations)
+        if monitoring_blocked or any(item["status"] == "BLOCKED" for item in observations)
         else "STABLE",
         "ordering": "provided_order",
         "observations": observations,
-        "monitoring_summary_id": monitoring["summary_id"],
+        "monitoring_summary_id": monitoring_id,
     }
     if result["status"] != "BLOCKED" and any(
         item["status"] == "REGRESSION" for item in observations

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+import rag.evaluator.drift as drift_module
 from rag.evaluator.drift import analyze_drift, compare_history, verify_rollback
 from rag.evaluator.manifest import RetrievalEvaluationManifest, _canonical
 from rag.evaluator.offline_runner import run_evaluation
@@ -66,3 +67,41 @@ def test_invalid_reference_is_rejected():
     rejected["report_id"] = "0" * 64
     with pytest.raises(ValueError):
         verify_rollback(baseline, rejected, POLICY)
+
+
+def test_malformed_reports_return_structured_blocked_drift():
+    baseline = report()
+    malformed = {"summary": None}
+    result = analyze_drift(baseline, malformed, POLICY)
+    assert result["status"] == "BLOCKED"
+    assert all(value is None for value in result["metrics"].values())
+    history = compare_history([baseline, malformed], POLICY)
+    assert history["status"] == "BLOCKED"
+    assert [item["status"] for item in history["observations"]] == ["STABLE", "BLOCKED"]
+
+
+def test_rollback_rejects_different_passing_restored_identity(monkeypatch):
+    baseline = report()
+    alternative = copy.deepcopy(baseline)
+    alternative["retrieval_config"]["top_k"] = 9
+    raw = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    raw["retrieval_config"]["top_k"] = 9
+    raw.pop("manifest_id", None)
+    manifest = RetrievalEvaluationManifest.from_mapping(raw)
+    alternative = run_evaluation(MANIFEST, FIXTURE, manifest=manifest).report
+    monkeypatch.setattr(
+        drift_module,
+        "run_evaluation",
+        lambda *_args, **_kwargs: type("Result", (), {"report": alternative})(),
+    )
+    with pytest.raises(ValueError, match="identity mismatch"):
+        verify_rollback(baseline, rejected_report(), POLICY)
+
+
+def test_rollback_rejects_unapproved_policy():
+    raw = json.loads((ROOT / "fixtures/retrieval_promotion.policy.json").read_text())
+    raw["policy_id"] = "unapproved"
+    with pytest.raises(ValueError, match="approved policy"):
+        verify_rollback(
+            report(), rejected_report(), PromotionPolicy.from_mapping(raw)
+        )
