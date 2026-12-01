@@ -631,3 +631,12 @@ classification and a provenance-verified rejected-candidate rollback drill.
 Stable, regression, insufficient-data and blocked outcomes are distinct; no
 production configuration, database, deployment or automatic remediation is
 changed. Production drift monitoring and rollback remain unimplemented.
+
+## Phase 3.2.6 integration testing and documentation — 2026-11-30
+
+**PASS for combined offline scope** — Added end-to-end integration coverage for
+manifest validation, evaluation, baseline promotion, monitoring, drift
+classification, failure handling and rollback verification. The CI contract is
+checked without changing thresholds or enabling providers. Phase 3.2.5 and
+3.2.6 are ready for one combined pull request; production observability and
+automatic rollback remain unimplemented.

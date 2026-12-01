@@ -1,0 +1,77 @@
+"""End-to-end offline integration coverage for the Phase 3.2 artifacts."""
+
+import copy
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+from rag.evaluator.drift import analyze_drift, verify_rollback
+from rag.evaluator.manifest import _canonical, load_manifest
+from rag.evaluator.monitoring import summarize
+from rag.evaluator.offline_runner import run_evaluation
+from rag.evaluator.promotion import PromotionPolicy, compare_reports
+
+ROOT = Path(__file__).parents[1]
+MANIFEST_PATH = ROOT / "fixtures/retrieval_quality.manifest.json"
+FIXTURE_PATH = ROOT / "fixtures/retrieval_quality.json"
+BASELINE_PATH = ROOT / "fixtures/baselines/retrieval_keyword_v1.json"
+POLICY_PATH = ROOT / "fixtures/retrieval_promotion.policy.json"
+
+pytestmark = pytest.mark.integration
+
+
+def _policy():
+    return PromotionPolicy.from_mapping(json.loads(POLICY_PATH.read_text(encoding="utf-8")))
+
+
+def _refresh(report):
+    body = dict(report)
+    body.pop("report_id")
+    report["report_id"] = hashlib.sha256(_canonical(body).encode()).hexdigest()
+
+
+def test_complete_offline_evaluation_to_rollback_workflow():
+    manifest = load_manifest(MANIFEST_PATH, FIXTURE_PATH)
+    candidate = run_evaluation(MANIFEST_PATH, FIXTURE_PATH).report
+    baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
+    policy = _policy()
+    assert candidate["manifest_id"] == manifest.manifest_id
+    assert candidate["fixture_sha256"] == manifest.fixture_sha256
+    assert compare_reports(baseline, candidate, policy)["decision"] == "PASS"
+    monitoring = summarize([baseline, candidate])
+    assert monitoring["runs"][0]["coverage"] == 1.0
+    assert monitoring["promotion_decisions"] == []
+    assert analyze_drift(baseline, candidate, policy)["status"] == "STABLE"
+
+    rejected = copy.deepcopy(candidate)
+    rejected["cases"][0]["passed"] = False
+    rejected["cases"][0]["failure_category"] = "missing_expected_evidence"
+    rejected["summary"]["passed_cases"] -= 1
+    rejected["summary"]["failed_cases"] += 1
+    _refresh(rejected)
+    assert compare_reports(baseline, rejected, policy)["decision"] == "FAIL"
+    assert analyze_drift(baseline, rejected, policy)["status"] == "REGRESSION"
+    assert verify_rollback(baseline, rejected, policy)["status"] == "VERIFIED"
+
+
+def test_incompatible_provenance_blocks_entire_workflow():
+    baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
+    candidate = copy.deepcopy(baseline)
+    candidate["fixture_sha256"] = "0" * 64
+    _refresh(candidate)
+    policy = _policy()
+    assert compare_reports(baseline, candidate, policy)["decision"] == "BLOCKED"
+    assert analyze_drift(baseline, candidate, policy)["status"] == "BLOCKED"
+    with pytest.raises(ValueError, match="rollback drill requires"):
+        verify_rollback(baseline, candidate, policy)
+
+
+def test_ci_workflow_contains_offline_gate_without_publish_or_provider():
+    workflow = (ROOT.parent / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert "retrieval-quality:" in workflow
+    assert "tests/fixtures/baselines/retrieval_keyword_v1.json" in workflow
+    assert "scripts/evaluate_promotion.py" in workflow
+    assert "push: false" in workflow
+    assert "GEMINI_API_KEY" not in workflow
