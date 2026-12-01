@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import DateTime, ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from core.models.ingested_source import IngestedSource
     from core.models.review import Review
     from core.models.user import User
+    from core.models.workspace import WorkspaceProfile
 
 
 class Profile(Base):
@@ -46,8 +47,16 @@ class Profile(Base):
     reviews: Mapped[list["Review"]] = relationship(
         "Review", back_populates="profile", cascade="all, delete-orphan"
     )
+    workspace_association: Mapped["WorkspaceProfile | None"] = relationship(
+        "WorkspaceProfile",
+        back_populates="profile",
+        uselist=False,
+        cascade="all, delete-orphan",
+        foreign_keys="WorkspaceProfile.profile_id,WorkspaceProfile.user_id",
+    )
 
     __table_args__ = (
+        UniqueConstraint("id", "user_id", name="uq_profiles_id_user"),
         Index("ix_profiles_user_id", "user_id"),
         Index("ix_profiles_github_username", "github_username"),
     )

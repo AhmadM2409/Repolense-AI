@@ -512,15 +512,15 @@ async def test_downgrade_refuses_unrepresentable_cancelled_history(database, act
             await connection.run_sync(downgrade)
     async with database() as db:
         assert (await db.get(Review, ident)).status == "cancelled"
-        assert await db.scalar(text("SELECT version_num FROM alembic_version")) == "014"
+        assert await db.scalar(text("SELECT version_num FROM alembic_version")) == "015"
 
 
-async def test_two_real_worker_processes_compete_for_single_attempt(database,actors):
-    ident=await ingestion(database,actors)
-    first,second=await asyncio.gather(child(database,"claim"),child(database,"claim"))
-    for proc in (first,second):
-        _,error=await asyncio.wait_for(proc.communicate(),30)
-        assert proc.returncode==0,error.decode()
-    row=await state(database,ident)
-    assert row.status=="processing" and row.attempt_count==1
+async def test_two_real_worker_processes_compete_for_single_attempt(database, actors):
+    ident = await ingestion(database, actors)
+    first, second = await asyncio.gather(child(database, "claim"), child(database, "claim"))
+    for proc in (first, second):
+        _, error = await asyncio.wait_for(proc.communicate(), 30)
+        assert proc.returncode == 0, error.decode()
+    row = await state(database, ident)
+    assert row.status == "processing" and row.attempt_count == 1
     assert row.worker_id.startswith("child-") and row.execution_token
