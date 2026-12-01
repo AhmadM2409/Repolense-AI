@@ -9,6 +9,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from rag.retriever.revision_keyword import VERSION as KEYWORD_VERSION
+from rag.retriever.revision_keyword import rank
+
+from .eval_suite import EvalSuite
 from .manifest import _canonical, _check_safe_text, sha256_bytes
 
 GATE_SCHEMA_VERSION = 1
@@ -124,6 +128,15 @@ def _validate_report(report: dict[str, Any], fixture_path: str | Path | None = N
     scoring = report.get("scoring")
     if not isinstance(scoring, dict) or scoring.get("suite") != "rag-eval-suite":
         raise ValueError("unsupported evaluation scoring provenance")
+    if report["retrieval_mode"] != "keyword" or scoring.get("keyword_version") != KEYWORD_VERSION:
+        raise ValueError("unsupported evaluation configuration")
+    config = report.get("retrieval_config")
+    if (
+        not isinstance(config, dict)
+        or config.get("ranking_version") != "bm25-v1"
+        or config.get("chunking_version") != "fixture-document-v1"
+    ):
+        raise ValueError("unsupported ranking configuration")
     fixture_path = (
         fixture_path or Path(__file__).parents[2] / "tests" / "fixtures" / "retrieval_quality.json"
     )
@@ -138,6 +151,7 @@ def _validate_report(report: dict[str, Any], fixture_path: str | Path | None = N
     if {case["case_id"] for case in report["cases"]} != set(queries):
         raise ValueError("evaluation report case set does not match verified fixture")
     passed = failed = skipped = 0
+    suite = EvalSuite()
     for case in report["cases"]:
         expected = queries[case["case_id"]].get("relevant", [])
         if case.get("expected_evidence_ids") != expected:
@@ -145,6 +159,18 @@ def _validate_report(report: dict[str, Any], fixture_path: str | Path | None = N
         actual = case.get("actual_evidence_ids")
         if not isinstance(actual, list) or any(item not in documents for item in actual):
             raise ValueError("evaluation report contains unknown evidence")
+        top_k = int(config.get("top_k", 10))
+        max_candidates = int(config.get("max_candidates", top_k))
+        ordered, _ = rank(
+            list(documents.items()),
+            queries[case["case_id"]]["query"],
+            max_candidates * 1000,
+        )
+        recomputed_actual = [path for path, _score in ordered[:max_candidates]][:top_k]
+        if actual != recomputed_actual:
+            raise ValueError(
+                "evaluation report retrieval evidence does not match deterministic runner"
+            )
         missing = sorted(set(expected) - set(actual))
         # The evaluator treats extra candidates as permitted for positive cases.
         # It records unexpected evidence only for negative/no-answer cases.
@@ -176,6 +202,19 @@ def _validate_report(report: dict[str, Any], fixture_path: str | Path | None = N
             )
         ):
             raise ValueError("evaluation report metrics are invalid")
+        if metrics is not None:
+            chunks = [{"id": path, "path": path, "text": documents[path]} for path in actual]
+            measured = suite.run(queries[case["case_id"]]["query"], chunks, "")
+            expected_metrics = {
+                "relevance_score": measured.relevance_score,
+                "faithfulness_score": measured.faithfulness_score,
+                "overall_score": measured.overall_score,
+            }
+            if any(
+                abs(float(metrics.get(key)) - value) > 1e-12
+                for key, value in expected_metrics.items()
+            ):
+                raise ValueError("evaluation report metrics do not match deterministic scorer")
     summary = report["summary"]
     required_summary = {
         "total_cases",

@@ -35,7 +35,7 @@ def test_incompatible_provenance_is_rejected(report):
     body = dict(candidate)
     body.pop("report_id")
     candidate["report_id"] = hashlib.sha256(_canonical(body).encode()).hexdigest()
-    with pytest.raises(ValueError, match="incompatible provenance"):
+    with pytest.raises(ValueError, match="unsupported evaluation configuration"):
         summarize([report, candidate])
 
 

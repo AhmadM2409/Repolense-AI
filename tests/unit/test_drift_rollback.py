@@ -14,16 +14,7 @@ ROOT = Path(__file__).parents[1]
 MANIFEST = ROOT / "fixtures/retrieval_quality.manifest.json"
 FIXTURE = ROOT / "fixtures/retrieval_quality.json"
 POLICY = PromotionPolicy.from_mapping(
-    {
-        "schema_version": 1,
-        "policy_id": "test",
-        "min_pass_rate": 1.0,
-        "max_regressions": 0,
-        "max_failed_cases": 0,
-        "require_full_coverage": True,
-        "require_evidence_integrity": True,
-        "zero_tolerance_categories": ["evidence_integrity"],
-    }
+    json.loads((ROOT / "fixtures/retrieval_promotion.policy.json").read_text())
 )
 
 

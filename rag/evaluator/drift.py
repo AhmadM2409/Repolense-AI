@@ -10,12 +10,13 @@ from typing import Any
 from .manifest import _canonical
 from .monitoring import summarize
 from .offline_runner import run_evaluation
-from .promotion import PromotionPolicy, _validate_report, compare_reports
+from .promotion import PromotionPolicy, _validate_report, compare_reports, load_policy
 
 _ROOT = Path(__file__).parents[2]
 _APPROVED_MANIFEST = _ROOT / "tests" / "fixtures" / "retrieval_quality.manifest.json"
 _APPROVED_FIXTURE = _ROOT / "tests" / "fixtures" / "retrieval_quality.json"
 _APPROVED_REPORT = _ROOT / "tests" / "fixtures" / "baselines" / "retrieval_keyword_v1.json"
+_APPROVED_POLICY = _ROOT / "tests" / "fixtures" / "retrieval_promotion.policy.json"
 
 
 def analyze_drift(
@@ -57,12 +58,24 @@ def compare_history(reports: list[dict[str, Any]], policy: PromotionPolicy) -> d
     """Summarize an explicitly ordered, provenance-compatible history."""
     if len(reports) < 2:
         return {"status": "INSUFFICIENT_DATA", "observations": len(reports)}
-    for report in reports:
-        _validate_report(report)
-    monitoring = summarize(reports)
+    try:
+        for report in reports:
+            _validate_report(report)
+        approved = json.loads(_APPROVED_REPORT.read_text(encoding="utf-8"))
+        _validate_report(approved)
+        monitoring = summarize(reports)
+    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        result = {
+            "drift_schema_version": 1,
+            "status": "BLOCKED",
+            "reason_codes": ["invalid_history"],
+            "detail": str(exc),
+        }
+        result["drift_id"] = hashlib.sha256(_canonical(result).encode()).hexdigest()
+        return result
     observations = []
-    for previous, current in zip(reports, reports[1:], strict=False):
-        observations.append(analyze_drift(previous, current, policy))
+    for current in reports:
+        observations.append(analyze_drift(approved, current, policy))
     result = {
         "drift_schema_version": 1,
         "status": "BLOCKED"
@@ -86,6 +99,8 @@ def verify_rollback(
     """Verify rejected-candidate to approved-reference transition offline."""
     _validate_report(approved)
     _validate_report(rejected)
+    if policy.identity != load_policy(_APPROVED_POLICY).identity:
+        raise ValueError("rollback policy is not the approved policy")
     trusted = json.loads(_APPROVED_REPORT.read_text(encoding="utf-8"))
     _validate_report(trusted)
     if approved.get("report_id") != trusted.get("report_id"):
@@ -97,6 +112,8 @@ def verify_rollback(
     restored = compare_reports(approved, restored_report, policy)
     if restored["decision"] != "PASS":
         raise ValueError("approved rollback reference did not pass its own policy")
+    if restored_report["report_id"] != approved["report_id"]:
+        raise ValueError("approved rollback re-execution identity mismatch")
     result = {
         "rollback_schema_version": 1,
         "status": "VERIFIED",

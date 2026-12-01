@@ -15,8 +15,8 @@ python scripts/verify_evaluation_rollback.py tests/fixtures/baselines/retrieval_
 ```
 
 The rollback drill requires a genuinely policy-rejected candidate, verifies the
-committed approved baseline identity, reruns the deterministic evaluator using
-the approved manifest and fixture, and compares the fresh report without modifying files,
+committed approved baseline and policy identities, reruns the deterministic evaluator using
+the approved manifest and fixture, and requires the fresh report identity to match the approved report exactly,
 databases, providers or production configuration. It reports
 `production_action: none`; this is not production rollback capability.
 

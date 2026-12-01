@@ -55,7 +55,7 @@ def test_incompatible_mode_blocks(report, policy):
     _refresh(candidate)
     result = compare_reports(report, candidate, policy)
     assert result["decision"] == "BLOCKED"
-    assert result["reason_codes"] == ["incompatible_provenance"]
+    assert result["reason_codes"] == ["invalid_report"]
 
 
 def test_invalid_identity_blocks(report, policy):

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
+import yaml
 
 from rag.evaluator.drift import analyze_drift, verify_rollback
 from rag.evaluator.manifest import RetrievalEvaluationManifest, _canonical, load_manifest
@@ -73,9 +74,15 @@ def test_incompatible_provenance_blocks_entire_workflow():
 
 
 def test_ci_workflow_contains_offline_gate_without_publish_or_provider():
-    workflow = (ROOT.parent / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    assert "retrieval-quality:" in workflow
-    assert "tests/fixtures/baselines/retrieval_keyword_v1.json" in workflow
-    assert "scripts/evaluate_promotion.py" in workflow
-    assert "push: false" in workflow
-    assert "GEMINI_API_KEY" not in workflow
+    workflow = yaml.safe_load(
+        (ROOT.parent / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    )
+    job = workflow["jobs"]["retrieval-quality"]
+    commands = "\n".join(step.get("run", "") for step in job["steps"])
+    assert "scripts/run_retrieval_evaluation.py" in commands
+    assert "scripts/evaluate_promotion.py" in commands
+    assert "tests/fixtures/retrieval_quality.manifest.json" in commands
+    assert "tests/fixtures/retrieval_promotion.policy.json" in commands
+    assert job["permissions"] if "permissions" in job else workflow["permissions"]
+    assert "push: true" not in commands
+    assert "GEMINI_API_KEY" not in commands

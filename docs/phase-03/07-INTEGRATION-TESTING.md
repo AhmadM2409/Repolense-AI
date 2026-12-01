@@ -6,7 +6,7 @@ The integration test exercises the complete supported sequence using committed
 synthetic artifacts: manifest and fixture validation → keyword evaluation →
 approved-baseline promotion comparison → monitoring summary → stable drift
 classification → genuine evaluator rejected-candidate regression → rollback
-verification with fresh approved-configuration execution. A second test verifies incompatible provenance is BLOCKED and
+verification with fresh approved-configuration execution and exact report identity matching. A second test verifies incompatible provenance is BLOCKED and
 cannot be rolled back. The CI contract test confirms the existing workflow
 invokes the offline gate, uses the committed baseline, and does not enable
 provider calls or image publishing.
