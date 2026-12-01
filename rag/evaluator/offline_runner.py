@@ -33,8 +33,8 @@ class EvaluationReport:
         return json.dumps(self.report, sort_keys=True, indent=2, ensure_ascii=True) + "\n"
 
 
-def _fixture(path: str | Path) -> dict[str, Any]:
-    value = json.loads(Path(path).read_text(encoding="utf-8"))
+def _fixture(path: str | Path | bytes) -> dict[str, Any]:
+    value = json.loads(path if isinstance(path, bytes) else Path(path).read_bytes())
     if not isinstance(value, dict) or not isinstance(value.get("documents"), dict):
         raise ValueError("fixture must contain documents")
     if not isinstance(value.get("queries"), list):
@@ -71,13 +71,16 @@ def run_evaluation(
     """Run a manifest against a fixture without database, network, or providers."""
 
     manifest = manifest or load_manifest(manifest_path, fixture_path)
-    manifest.validate_fixture(fixture_path)
-    fixture = _fixture(fixture_path)
+    fixture_bytes = Path(fixture_path).read_bytes()
+    manifest.validate_fixture(fixture_bytes)
+    fixture = _fixture(fixture_bytes)
     queries = fixture["queries"]
     documents = fixture["documents"]
     for case in queries:
-        if not isinstance(case, dict) or not isinstance(case.get("id"), str) or not isinstance(
-            case.get("query"), str
+        if (
+            not isinstance(case, dict)
+            or not isinstance(case.get("id"), str)
+            or not isinstance(case.get("query"), str)
         ):
             raise ValueError("query case must have string id and query")
     config = manifest.retrieval_config
@@ -182,4 +185,3 @@ def run_evaluation(
     identity_payload.pop("report_id", None)
     report["report_id"] = hashlib.sha256(_canonical_report(identity_payload).encode()).hexdigest()
     return EvaluationReport(report)
-

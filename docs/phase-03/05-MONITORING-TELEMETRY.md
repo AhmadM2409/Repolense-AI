@@ -6,9 +6,10 @@ does not claim production observability.
 ## Architecture
 
 `rag/evaluator/monitoring.py` consumes the existing sanitized evaluation reports
-and promotion decisions. It validates report identities and requires compatible
-fixture, scorer and retrieval-mode provenance before producing a deterministic
-summary. The CLI is:
+and promotion decisions. It validates complete deterministic report evidence,
+requires compatible provenance, binds decisions to the committed approved
+policy, and recomputes each decision before producing a deterministic summary.
+The CLI is:
 
 ```powershell
 python scripts/summarize_evaluation_monitoring.py report.json --decision decision.json --output summary.json
@@ -16,9 +17,10 @@ python scripts/summarize_evaluation_monitoring.py report.json --decision decisio
 
 The summary exposes report/manifest identities, fixture digest, scorer and mode,
 case counts, coverage, pass rate, failure categories, aggregate metrics,
-promotion status, reason codes and regression counts. Execution duration is
-reported only when an actual duration is present in a report telemetry envelope;
-no timing is fabricated or added to canonical report identities.
+promotion status, reason codes and regression counts. The supported runner does
+not produce trusted duration or generation-faithfulness measurements, so both
+are represented explicitly as unavailable (`null`); arbitrary telemetry is
+rejected rather than exported.
 
 ## Safety and limitations
 
@@ -32,4 +34,6 @@ Prometheus/Grafana stack or hosted monitoring service.
 The keyword offline runner is supported. Semantic/hybrid evaluation remains
 unsupported without verified indexes, and PostgreSQL/pgvector integration,
 production latency, cost and live operational monitoring remain unverified.
-Telemetry failures cannot turn a promotion FAIL/BLOCKED result into PASS.
+Self-rehashed forged decisions and arbitrary metric/category objects are
+rejected. Telemetry failures cannot turn a promotion FAIL/BLOCKED result into
+PASS.
