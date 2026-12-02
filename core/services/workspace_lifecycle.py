@@ -25,7 +25,12 @@ def _conflict(message: str) -> HTTPException:
 def _audit(db: AsyncSession, workspace: Workspace, actor: str, action: str, **details):
     db.add(
         WorkspaceAuditEvent(
-            workspace_id=workspace.id, actor_id=actor, action=action, details=details
+            workspace_id=workspace.id,
+            actor_kind="user",
+            actor_id=actor,
+            actor_reference=None,
+            action=action,
+            details=details,
         )
     )
 

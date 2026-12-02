@@ -48,6 +48,23 @@ the invariant before reactivation. No recovery API is exposed.
 Email invitations, user discovery, full RBAC and shared repository access remain
 deferred.
 
+## Security-hardening addendum — 2026-12-01
+
+Migration 017 gives audit events explicit `user`, `admin_operator`, `system`, or
+`legacy_migration` identity. Repair is a scoped maintenance CLI, not an API;
+ambiguous records are refused, and mutations plus audit events are atomic. Repair
+and lifecycle writes use Workspace → Memberships sorted by workspace/user → Users
+sorted by ID. PostgreSQL tests cover repair against removal, transfer, suspension,
+duplicate repair, and concurrent last-Owner removal. This applies to tested paths;
+direct privileged SQL can still bypass service-level checks, and database roles
+were not changed.
+
+No application account-deactivation operation was found. A future deactivation
+service must coordinate affected workspaces in one transaction, suspend any
+workspace that would otherwise become ownerless, write audit events, and never
+assign or reactivate an Owner automatically. New-user and new-profile workspace
+provisioning remains assigned to Phase 3.2D.
+
 ## Verification
 
 Disposable PostgreSQL 16 with pgvector and Linux Python 3.12: 102 tests passed,

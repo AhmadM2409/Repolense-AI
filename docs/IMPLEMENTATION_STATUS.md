@@ -678,3 +678,27 @@ ownership changes serialize on the workspace row. See the
 [Phase 3.2C report](phase-03/09-WORKSPACE-LIFECYCLE.md) for the API and recovery
 boundaries. The focused PostgreSQL suite passed 102 tests. RBAC, retrieval
 isolation, email invitations, and administrative recovery remain deferred.
+
+## Original Multi-Tenant RAG 3.2C — security hardening — 2026-12-01
+
+**PASS within scoped runtime/operational paths; ready for review.** Migration 017
+adds explicit audit actor kinds and a truthful observation event for pre-existing
+default workspaces. Scoped administrative repair now requires an enabled
+maintenance process, explicit user IDs, operator reference, and reason; it is not
+exposed through an HTTP route. Mutations and audit events share the caller's
+transaction, repeated no-op repair creates no duplicate event, and ambiguous
+existing records fail closed. Repair and lifecycle operations follow the same
+Workspace → sorted Memberships → sorted Users lock order. PostgreSQL concurrency
+tests covered repair racing removal, transfer, and suspension; concurrent repair;
+and concurrent last-Owner removal.
+
+Disposable Docker PostgreSQL 16 + pgvector / Python 3.12 targeted verification:
+**122 passed, 0 failed, 0 skipped** in the selected workspace/migration/auth/job/
+MCP/owner-access suite. Ruff passed with the existing `SIM117` finding excluded;
+formatting, CLI help, and `git diff --check` passed. Full backend suite not run.
+No application user-deactivation route exists. Privileged direct SQL can still
+bypass service-level checks. Registration and profile creation after migration 015
+still omit default workspace and workspace-profile provisioning; this does not
+change current owner-only authorization but is required Phase 3.2D work. See the
+[hardening report](phase-03/11-WORKSPACE-SECURITY-HARDENING.md). No RBAC,
+cross-user repository access, or retrieval isolation was enabled.

@@ -97,7 +97,7 @@ async def test_upgrade_retains_existing_data_and_matches_models(existing):
                 assert conn.scalar(text("SELECT sections FROM reviews")) == []
                 assert conn.scalar(text("SELECT count(*) FROM ingested_sources")) == 1
                 assert conn.scalar(text("SELECT count(*) FROM findings")) == 0
-            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "016"
+            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "017"
             conn.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
             assert (
                 compare_metadata(
@@ -118,7 +118,7 @@ async def test_upgrade_retains_existing_data_and_matches_models(existing):
                     conn.begin_nested(),
                 ):
                     command.downgrade(cfg, "002")
-                assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "016"
+                assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "017"
                 assert (
                     conn.scalar(text("SELECT resume_text FROM profiles")) == "actual uploaded text"
                 )
@@ -132,6 +132,99 @@ async def test_upgrade_retains_existing_data_and_matches_models(existing):
                 )
                 == []
             )
+
+        await connection.run_sync(exercise)
+
+
+@pytest.mark.asyncio
+async def test_017_preserves_historical_user_audit_identity():
+    async with isolated_engine() as engine, engine.begin() as connection:
+
+        def exercise(conn):
+            cfg = config(conn)
+            command.upgrade(cfg, "016")
+            user_id, workspace_id, event_id, default_workspace_id, owner_membership_id = (
+                str(uuid4()) for _ in range(5)
+            )
+            stamp = conn.scalar(text("SELECT now()"))
+            conn.execute(
+                text("""
+                    INSERT INTO users (id,email,hashed_password,created_at,updated_at,is_active)
+                    VALUES (:id,'audit@test.invalid','hash',:now,:now,true)
+                """),
+                {"id": user_id, "now": stamp},
+            )
+            conn.execute(
+                text("""
+                    INSERT INTO workspaces
+                        (id,name,created_by,is_default,status,created_at,updated_at)
+                    VALUES (:id,'Audit fixture',:user,false,'active',:now,:now)
+                """),
+                {"id": workspace_id, "user": user_id, "now": stamp},
+            )
+            conn.execute(
+                text("""
+                    INSERT INTO workspace_audit_events (id,workspace_id,actor_id,action,details)
+                    VALUES (:id,:workspace,:actor,'workspace_created','{}'::jsonb)
+                """),
+                {"id": event_id, "workspace": workspace_id, "actor": user_id},
+            )
+            conn.execute(
+                text("""
+                    INSERT INTO workspaces
+                        (id,name,created_by,is_default,status,created_at,updated_at)
+                    VALUES (:id,'Legacy default',:user,true,'active',:now,:now)
+                """),
+                {"id": default_workspace_id, "user": user_id, "now": stamp},
+            )
+            conn.execute(
+                text("""
+                    INSERT INTO workspace_memberships
+                        (id,workspace_id,user_id,role,status,created_at,updated_at)
+                    VALUES (:id,:workspace,:user,'owner','active',:now,:now)
+                """),
+                {
+                    "id": owner_membership_id,
+                    "workspace": default_workspace_id,
+                    "user": user_id,
+                    "now": stamp,
+                },
+            )
+            command.upgrade(cfg, "017")
+            row = conn.execute(
+                text("""
+                    SELECT actor_kind,actor_id,actor_reference
+                    FROM workspace_audit_events WHERE id=:id
+                """),
+                {"id": event_id},
+            ).one()
+            assert row.actor_kind == "user"
+            assert str(row.actor_id) == user_id and row.actor_reference is None
+            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "017"
+            legacy = conn.execute(
+                text("""
+                    SELECT actor_kind,actor_id,actor_reference,action,details
+                    FROM workspace_audit_events WHERE workspace_id=:id
+                      AND actor_kind='legacy_migration'
+                """),
+                {"id": default_workspace_id},
+            ).one()
+            assert legacy.actor_kind == "legacy_migration" and legacy.actor_id is None
+            assert legacy.actor_reference == "alembic:017" and legacy.action == "legacy_observed"
+            assert legacy.details["workspace_creator_attribution"] == user_id
+            assert legacy.details["owner_membership_id"] == owner_membership_id
+            conn.execute(
+                text("""
+                    INSERT INTO workspace_audit_events
+                        (id,workspace_id,actor_kind,actor_reference,action,details)
+                    VALUES (:id,:workspace,'admin_operator','ops-maintenance',
+                            'administrative_repair','{}'::jsonb)
+                """),
+                {"id": str(uuid4()), "workspace": workspace_id},
+            )
+            with pytest.raises(RuntimeError, match="safe downgrade cannot be proven"):
+                command.downgrade(cfg, "016")
+            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "017"
 
         await connection.run_sync(exercise)
 

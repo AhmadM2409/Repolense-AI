@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from sqlalchemy import (
+    JSON,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -169,11 +170,27 @@ class WorkspaceAuditEvent(Base):
     workspace_id: Mapped[str] = mapped_column(
         UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    actor_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False)
+    actor_kind: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="user", server_default="user"
+    )
+    actor_id: Mapped[str | None] = mapped_column(UUID(as_uuid=False))
+    actor_reference: Mapped[str | None] = mapped_column(String(128))
     action: Mapped[str] = mapped_column(String(32), nullable=False)
-    details: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    details: Mapped[dict] = mapped_column(JSONB().with_variant(JSON(), "sqlite"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )
 
-    __table_args__ = (Index("ix_workspace_audit_history", "workspace_id", "created_at", "id"),)
+    __table_args__ = (
+        CheckConstraint(
+            "actor_kind IN ('user','admin_operator','system','legacy_migration')",
+            name="ck_workspace_audit_actor_kind",
+        ),
+        CheckConstraint(
+            "(actor_kind = 'user' AND actor_id IS NOT NULL AND actor_reference IS NULL) OR "
+            "(actor_kind IN ('admin_operator','system','legacy_migration') "
+            "AND actor_id IS NULL AND actor_reference IS NOT NULL)",
+            name="ck_workspace_audit_actor_identity",
+        ),
+        Index("ix_workspace_audit_history", "workspace_id", "created_at", "id"),
+    )
