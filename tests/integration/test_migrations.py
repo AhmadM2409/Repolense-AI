@@ -97,7 +97,7 @@ async def test_upgrade_retains_existing_data_and_matches_models(existing):
                 assert conn.scalar(text("SELECT sections FROM reviews")) == []
                 assert conn.scalar(text("SELECT count(*) FROM ingested_sources")) == 1
                 assert conn.scalar(text("SELECT count(*) FROM findings")) == 0
-            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "015"
+            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "016"
             conn.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
             assert (
                 compare_metadata(
@@ -113,9 +113,12 @@ async def test_upgrade_retains_existing_data_and_matches_models(existing):
                 assert actual == expected
             command.upgrade(cfg, "head")
             if existing:
-                with pytest.raises(RuntimeError, match="safe downgrade cannot be proven"):
+                with (
+                    pytest.raises(RuntimeError, match="safe downgrade cannot be proven"),
+                    conn.begin_nested(),
+                ):
                     command.downgrade(cfg, "002")
-                assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "015"
+                assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "016"
                 assert (
                     conn.scalar(text("SELECT resume_text FROM profiles")) == "actual uploaded text"
                 )

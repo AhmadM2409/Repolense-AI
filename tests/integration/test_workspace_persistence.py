@@ -32,14 +32,14 @@ async def test_clean_workspace_migration_and_empty_downgrade():
 
         def exercise(conn):
             config = _config(conn)
-            command.upgrade(config, "head")
+            command.upgrade(config, "015")
             assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "015"
             assert conn.scalar(text("SELECT count(*) FROM workspaces")) == 0
             assert conn.scalar(text("SELECT count(*) FROM workspace_memberships")) == 0
             assert conn.scalar(text("SELECT count(*) FROM workspace_profiles")) == 0
             command.downgrade(config, "014")
             assert "workspaces" not in inspect(conn).get_table_names()
-            command.upgrade(config, "head")
+            command.upgrade(config, "015")
 
         await connection.run_sync(exercise)
 
@@ -78,7 +78,7 @@ async def test_populated_backfill_constraints_and_downgrade_refusal():
                     "now": now,
                 },
             )
-            command.upgrade(config, "head")
+            command.upgrade(config, "015")
 
             assert conn.scalar(text("SELECT count(*) FROM workspaces")) == 2
             assert conn.scalar(text("SELECT count(*) FROM workspace_memberships")) == 2

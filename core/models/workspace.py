@@ -14,7 +14,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from core.database import Base
@@ -114,7 +114,8 @@ class WorkspaceMembership(Base):
             name="ck_workspace_member_role",
         ),
         CheckConstraint(
-            "status IN ('active','suspended','removed')", name="ck_workspace_member_status"
+            "status IN ('pending','active','suspended','removed')",
+            name="ck_workspace_member_status",
         ),
         CheckConstraint(
             "(status = 'removed') = (removed_at IS NOT NULL)", name="ck_workspace_member_removed_at"
@@ -157,3 +158,22 @@ class WorkspaceProfile(Base):
         ),
         Index("ix_workspace_profiles_user", "user_id", "profile_id"),
     )
+
+
+class WorkspaceAuditEvent(Base):
+    __tablename__ = "workspace_audit_events"
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4())
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
+    )
+    actor_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False)
+    action: Mapped[str] = mapped_column(String(32), nullable=False)
+    details: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+    __table_args__ = (Index("ix_workspace_audit_history", "workspace_id", "created_at", "id"),)

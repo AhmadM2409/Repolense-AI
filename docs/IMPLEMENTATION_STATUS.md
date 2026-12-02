@@ -668,3 +668,13 @@ final review.
 See [Phase 3.2B report](phase-03/08-WORKSPACE-PERSISTENCE.md). 3.2C owner-lifecycle
 concurrency safeguards, 3.3 RBAC enforcement, and 3.4 tenant isolation remain
 unimplemented.
+
+## Original Multi-Tenant RAG Roadmap 3.2C workspace lifecycle
+
+Implemented and verified locally. Migration 016 adds pending memberships and
+transactional audit events. Active Owners manage lifecycle changes, and pending
+targets accept or reject using their own authenticated accounts. Workspace
+ownership changes serialize on the workspace row. See the
+[Phase 3.2C report](phase-03/09-WORKSPACE-LIFECYCLE.md) for the API and recovery
+boundaries. The focused PostgreSQL suite passed 102 tests. RBAC, retrieval
+isolation, email invitations, and administrative recovery remain deferred.
