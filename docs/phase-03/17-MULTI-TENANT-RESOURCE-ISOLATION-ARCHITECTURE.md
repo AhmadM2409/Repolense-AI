@@ -193,12 +193,31 @@ descriptive future policy and are explicitly rejected by
 `authorize_workspace_permission` today. Do not loosen that guard as a shortcut.
 MCP mutation stays denied for all roles.
 
-Add a separate resource resolver/service, not a route-only check. It should
-accept only authenticated principal, resource identity, explicit scope context,
-and an allowlisted resource permission. It must load current User activity,
-Workspace status, active Membership, active Publication, and exact pinned
-revision in the same request transaction. It returns a minimal immutable access
-context; caller-supplied role, workspace or owner claims are never authority.
+Phase 3.4C implements a separate resolver in
+`core/services/resource_authorization.py`, not a route-only check. Typed immutable
+scope inputs distinguish personal resources from exact workspace publication and
+revision candidates. Personal authorization resolves current active User → Profile
+→ Repository ownership, with an optional exact RepositoryRevision check. The
+private workspace candidate validator loads current user/workspace/membership,
+profile/repository owner, publication, revision and pin relationships in one
+database query; it does not trust caller-supplied owner, role, status, or consent.
+Candidate validation is not an access grant. The externally callable resolver
+returns a non-enumerating denial for every workspace scope, even if its candidate
+is otherwise valid. No existing route calls it, and no legacy owner-only check
+was changed. Candidate validation checks required approval fields and actor
+references, but does not retrospectively prove the approver held the Owner role
+at approval time; Phase 3.4D must enforce that in the audited lifecycle
+transaction. This provenance limitation cannot grant access while workspace
+scope remains denied.
+
+The approved role matrix is reused from `workspace_authorization.ROLE_PERMISSIONS`;
+no second role matrix was introduced. Report generation is denied by this core so
+it cannot bypass consent/budget-aware services, and MCP mutation is absent from
+the allowlist. Job actions are also denied here because the repository/revision
+scope has no job identity; job ownership semantics are implemented with durable
+job scope in 3.4F. See the
+[Phase 3.4C report](19-RESOURCE-AUTHORIZATION-CORE.md) for the
+permission-definition discrepancy and its safe deferral.
 
 - **Workspace permission:** action on the workspace object (metadata, members,
   configure, audit, transfer). Phase 3.3A/B applies.
@@ -363,7 +382,7 @@ errors. No mutation tools, ingestion tools, or administrative tools are enabled.
 |---|---|---|---|
 | 3.4A Architecture (this record) | Inventory, scope model, policies, threat/test plan. | None. Static review and link checks. | No. Documentation-only commit. |
 | 3.4B Scope schema | `core/models/workspace_repository_publication.py`, repository revision unique key, Alembic 018, and schema/audit documentation. | PostgreSQL clean/populated upgrade, empty tables after migration, composite FKs, concurrent partial uniqueness, pin immutability, post-revocation insert denial, downgrade guards. | Complete locally. No shared access; downgrade only while publication tables are empty. |
-| 3.4C Resource authorization core | New `core/services/resource_authorization.py`; adapt `workspace_authorization` only after separate review; typed personal/workspace access context. | Unit + PostgreSQL matrix, stale state, ID substitution; no route behavior yet. | No. Keep future permissions fail-closed. |
+| 3.4C Resource authorization core | `core/services/resource_authorization.py`; typed personal/workspace publication scopes; current-state candidate validation. | Unit + PostgreSQL tests for owner resolution, publication/pin identity, stale state, matrix projection and non-enumerating denial; no route integration. | Complete locally; shared access remains denied and legacy owner-only checks remain in force. |
 | 3.4D Catalog and canonical source reads | `repository_catalog.py`, `source_service.py`, `github_ingestion.py`, `repository_workspace.py`, `ingestion.py`, dedicated publication routes/schemas. | API/service tests for owner consent, workspace approval, exact pinned revisions, no profile exposure, revocation. | No until D and later gates pass together; feature disabled by default. |
 | 3.4E Index and retrieval isolation | `retrieval_indexing.py`, `keyword_retrieval.py`, `semantic_retrieval.py`, `hybrid_retrieval.py`, schemas/routes; add only proven indexes/FKs. | Cross-workspace vector/BM25/RRF fixtures, citation integrity, configuration and scope identity, no unfiltered candidate. | Not until all retrieval tests pass and operator enables approved gate. |
 | 3.4F Jobs, reports, investigations | `Review` job context model, `job_queue.py`, `workers/run.py`, `repository_analysis.py`, `durable_investigation.py`, `repository_qa.py`, career policy boundaries. | Second migration for durable job context if needed; revoke/timeout/provider-boundary/persistence races; career personal data stays private. | No until job/result revocation tests pass. Existing personal path remains. |

@@ -824,16 +824,54 @@ chains, unchanged personal data, composite-FK mismatches, uniqueness including
 concurrent inserts, lifecycle checks, pin immutability/revocation, and safe versus
 refused downgrade. The broader owner-only/workspace regression selection reported
 **99 passed, 2 timed out** under sustained disposable-PostgreSQL test load; both
-specific tests passed when rerun alone (**2 passed**). Ruff passed with the
-repository's existing `SIM117` finding excluded; Ruff, `git diff --check`, prior
-isolated Black formatting, and offline Alembic DDL validation passed. A repeated
-host-side Black check did not return and was interrupted. The full backend suite
-was attempted but stopped near 25% after prolonged runtime without a final
-summary, so it is not verified and remains required before the final Phase 3.4
-pull request. No existing database, Kubernetes resource, or production data was
-changed.
+specific tests passed when rerun alone (**2 passed**; call phases 0.84s and 0.27s).
+Ruff, `git diff --check`, isolated Black formatting, and offline Alembic DDL
+validation passed. The full backend suite was attempted but stopped near 25% after
+prolonged runtime without a final summary, so it is not verified and remains
+required before the final Phase 3.4 pull request. No existing database,
+Kubernetes resource, or production data was changed.
 
-Phase 3.4C–3.4H remain unimplemented: resource authorization, publication APIs and
-shared reads, retrieval isolation, durable job/worker revocation, MCP enforcement,
+Phase 3.4C resource authorization core is now implemented locally, with shared
+access still denied. Phase 3.4D–3.4H remain unimplemented: publication APIs and
+scoped reads, retrieval isolation, durable job/worker revocation, MCP enforcement,
 and staged activation. Personal owner-only authorization remains authoritative.
 See [Phase 3.4B schema record](phase-03/18-RESOURCE-PUBLICATION-SCHEMA.md).
+
+## Original Multi-Tenant RAG 3.4C — resource authorization core — 2026-12-02
+
+**Implemented locally; shared access remains disabled.** Added typed personal and
+workspace-publication scope inputs plus a centralized resolver in
+`core/services/resource_authorization.py`. Personal checks query current active
+user and exact User → Profile → Repository ownership, with optional pinned
+revision identity. Internal workspace candidate validation checks active user,
+workspace and membership, current role, resource-owner activity, publication
+consent/approval state, and exact repository/profile/revision/pin relationships.
+It returns only a candidate context. The externally callable resolver returns a
+uniform 404 for workspace scope; no API, retrieval, report, worker, MCP, or legacy
+owner-only route was connected or widened. Report generation and job-scoped
+actions fail closed; MCP mutation is not allowlisted.
+
+Candidate validation checks recorded approval fields and schema actor references,
+but cannot retrospectively prove the approver's Owner role at approval time.
+Migration 018 defines these fields as provenance, not authorization. Phase 3.4D
+must enforce active Owner approval inside the audited lifecycle transaction; the
+limitation cannot grant access while the public resolver denies workspace scope.
+
+Verification on Python 3.13 / disposable PostgreSQL 16 + pgvector: resource
+policy unit tests **58 passed**; new resolver unit plus PostgreSQL tests **74
+passed** (58 unit, 16 integration). The combined authorization, schema, existing
+owner-only resource, retrieval, report, worker, and MCP selection reported
+**125 passed and one fixture teardown connection timeout**; the specific
+removed-membership case then passed alone (**1 passed in 1.71s**). The earlier
+Phase 3.4B administrator and concurrent last-Owner timeout cases also passed
+alone (**2 passed in 3.87s total**), with no lock-wait stack and slow checkpoint
+I/O evidence recorded in the
+[Phase 3.4C implementation report](phase-03/19-RESOURCE-AUTHORIZATION-CORE.md).
+Ruff, compilation, Black, and diff checks passed; the CI-equivalent full backend
+suite remains incomplete and mandatory before final Phase 3.4 PR review.
+
+The approved architecture limits Maintainer/Viewer job visibility to their own
+jobs, while the current Phase 3.3 role matrix has only broad `JOB_READ`/`JOB_MANAGE`
+bits. Phase 3.4C does not alter that matrix and refuses job operations without a
+job-scoped identity. Owner approval is required before any future policy change;
+3.4F must enforce submitter ownership with durable job context.
