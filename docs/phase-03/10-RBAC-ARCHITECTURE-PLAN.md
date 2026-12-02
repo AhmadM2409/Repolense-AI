@@ -53,11 +53,11 @@ Define an allowlisted permission enum and immutable role-to-permission table in 
 
 Use audited transactions for sensitive mutations. Membership acceptance must bind actor to target and pending state; only Owners can transfer ownership or suspend workspaces. For workers, revalidate initiating user and existing resource ownership at execution and publication, then add workspace checks only when job scope is designed. MCP tools retain their active-user and owner/revision checks. Workspace IDs must never substitute for profile/repository ownership predicates. Avoid tenant-sensitive cache reuse and citations across scope boundaries.
 
-No migration is required for a static permission map. Audit visibility may need an index or schema additions only after query and retention requirements are approved. Migration 016 already stores events, but repair auditing and possible account-deactivation event types need concrete design. The proposed 3.2D compatibility work is a prerequisite for enabling workspace-wide behavior if it resolves legacy association and lifecycle gaps; a static authorization library and deny-by-default tests can proceed independently. New users/profiles created after the 015 backfill need a defined provisioning path before workspace assumptions can be universal.
+No migration is required for a static permission map. Migration 017 now provides explicit audit actor kinds for operational repair and migration observations. Audit visibility and retention still need a separate approved design. Phase 3.2D compatibility work is a prerequisite for workspace-wide behavior because new users/profiles created after the 015 backfill do not yet receive default workspaces/profile associations; a static authorization library and deny-by-default tests can proceed independently.
 
 ## Implementation milestones
 
-1. **3.2C security repair** — Update `core/services/workspace_backfill.py`, lifecycle services and integration tests for consistent lock order and transactional audit. Add an authorized operator/reason contract. Test direct service calls, rollback, concurrent repair, deactivation and last Owner. Acceptance: no unaudited membership repair path and no lock inversion.
+1. **3.2C security repair — implemented in this hardening patch** — Migration 017 adds truthful audit actor kinds, scoped operational repair requires explicit operator/reason context, and repair/lifecycle locks follow one row order. Tests cover rollback, duplicate repair, removal/transfer/suspension races, and last Owner. No application deactivation path exists, so its transaction contract is documented for future account administration.
 2. **3.3A permission core** — Add workspace authorization service and unit tests; no schema change. Enumerate every permission and deny unknown roles/actions/statuses. Acceptance: complete role/status matrix with no shared-resource grants.
 3. **3.3B workspace APIs** — Update `api/routes/workspaces.py` and lifecycle services to use centralized checks with mutation-time revalidation and audit. Introduce Administrator actions only after their scope is approved. Acceptance: explicit matrix tests, no self-escalation and preserved consent.
 4. **3.3C integration and compatibility** — Extend disposable PostgreSQL tests and existing authorization tests. Test concurrency, user deactivation, stale tokens and workspace ID substitution. Confirm old profile/repository routes retain ownership enforcement. Acceptance: multi-user negative tests pass across API and service boundaries.
@@ -67,4 +67,23 @@ No migration is required for a static permission map. Audit visibility may need 
 
 Use isolated PostgreSQL 16 + pgvector databases. Parameterize all four roles against every matrix permission and all membership states, inactive principals and suspended workspaces. Test pending acceptance only by target, role escalation, last Owner, concurrent transfer/removal, lock-order races, audit rollback, and unchanged owner-only resource APIs. Use two users and workspaces to test private repositories, revisions, indexing, keyword/vector/hybrid retrieval, reports, jobs, workers and MCP, including guessed IDs and stale authorization. Include migration/backfill, clean startup and legacy accounts. Run existing security regressions and verify no shared data becomes accessible.
 
-Approval decisions: Administrator member-management scope; metadata visible to pending/suspended users; audit event visibility and redaction; job visibility for Viewers; eligible configuration fields; and the authenticated administrative repair/recovery procedure. None grants repository sharing in 3.3.
+Approval decisions: Administrator member-management scope; metadata visible to pending/suspended users; audit event visibility and redaction; job visibility for Viewers; and eligible configuration fields. The administrative repair procedure is now a separate, operationally gated CLI; it does not add RBAC permissions or repository sharing.
+
+## Phase 3.2 security-hardening result
+
+Migration 017 adds explicit `user`, `admin_operator`, `system`, and
+`legacy_migration` actor kinds. Existing user actor IDs are retained. The migration
+records a truthful observation of pre-existing defaults without asserting which
+historical principal created them. Runtime repair requires an enabled maintenance
+process, explicit user IDs, an operator reference, and a reason; it is not exposed
+over HTTP. It is atomic, idempotent, rejects inconsistent memberships, and writes
+audit events without a synthetic human user ID.
+
+Repair and lifecycle row locks now follow Workspace → Memberships sorted by
+`(workspace_id,user_id)` → Users sorted by ID. Scoped PostgreSQL tests cover the
+specified repair/lifecycle races and simultaneous last-Owner removal. This is not a
+guarantee for privileged direct SQL or untested writers. No application
+deactivation route exists. Registration and profile creation still do not
+provision workspace rows/associations; this remains Phase 3.2D work before those
+associations are assumed universal. No RBAC or cross-user repository, retrieval,
+worker, or MCP access is enabled.

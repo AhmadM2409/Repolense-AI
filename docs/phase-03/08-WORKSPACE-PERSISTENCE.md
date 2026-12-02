@@ -98,3 +98,24 @@ The roadmap's Multi-Tenant RAG numbering is separate from the completed Phase 3.
 offline MLOps milestones. Phase 3.2C owner lifecycle, verified-email
 invitations, Phase 3.3 RBAC, and Phase 3.4 retrieval/worker/MCP isolation remain out of
 scope.
+
+## Security-hardening addendum — 2026-12-01
+
+Migration 017 extends audit identity to `user`, `admin_operator`, `system`, and
+`legacy_migration`, preserving existing user actor IDs. It appends an observation
+event for each pre-existing default workspace without claiming its original
+creator. Runtime repair is an explicitly gated maintenance command
+(`scripts/repair_workspaces.py`) scoped to supplied user IDs. It requires an
+operator reference and reason, is not an HTTP endpoint, and emits one transactional
+`admin_operator` event per changed workspace. Unchanged reruns create no event;
+inconsistent Owner or profile state is rejected. The operator reference is
+operational attribution, not independently authenticated or tamper-proof identity.
+
+Repair locks workspace rows by ID, memberships by `(workspace_id,user_id)`, then
+user rows by ID. It follows lifecycle row-lock ordering and was race-tested against
+membership removal, transfer, suspension, concurrent repair, and last-Owner
+removal. No application deactivation path was found; registration is the only
+application write that sets `is_active`, and it sets new users active. Registration
+and profile creation after migration 015 still do not provision default workspace
+rows/profile associations; that is a required Phase 3.2D compatibility task.
+Existing owner-only resource authorization is unchanged.
