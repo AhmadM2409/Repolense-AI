@@ -21,6 +21,7 @@ from api.routes import (
     retrieval,
     reviews,
     search,
+    workspaces,
 )
 from core.database import init_db
 
@@ -103,6 +104,7 @@ app.include_router(retrieval.router)
 app.include_router(questions.router)
 app.include_router(investigations.router)
 app.include_router(repository_workspace.router)
+app.include_router(workspaces.router)
 
 
 # Startup event

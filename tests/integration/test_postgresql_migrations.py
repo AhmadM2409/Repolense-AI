@@ -103,7 +103,7 @@ async def test_live_postgresql_clean_and_existing_upgrade(existing):
                     )
                     assert conn.scalar(text("SELECT count(*) FROM ingested_sources")) == 1
                     assert conn.scalar(text("SELECT count(*) FROM findings")) == 0
-                assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "015"
+                assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "016"
                 diffs = compare_metadata(
                     MigrationContext.configure(
                         conn, opts={"compare_type": True, "compare_server_default": True}
@@ -124,9 +124,12 @@ async def test_live_postgresql_clean_and_existing_upgrade(existing):
                 command.check(config)
                 command.upgrade(config, "head")
                 if existing:
-                    with pytest.raises(RuntimeError, match="safe downgrade cannot be proven"):
+                    with (
+                        pytest.raises(RuntimeError, match="safe downgrade cannot be proven"),
+                        conn.begin_nested(),
+                    ):
                         command.downgrade(config, "002")
-                    assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "015"
+                    assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "016"
                     assert (
                         conn.scalar(text("SELECT resume_text FROM profiles")) == "Real fixture text"
                     )
