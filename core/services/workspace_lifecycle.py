@@ -257,7 +257,7 @@ async def audit_history(db: AsyncSession, actor: str, workspace_id: str, limit: 
             return None
 
     allowed_roles = {"owner", "administrator", "maintainer", "viewer"}
-    allowed_statuses = {"pending", "active", "suspended", "removed"}
+    allowed_statuses = {"pending", "active", "suspended", "removed", "revoked"}
     allowed_actions = {
         "workspace_created",
         "workspace_suspended",
@@ -270,6 +270,11 @@ async def audit_history(db: AsyncSession, actor: str, workspace_id: str, limit: 
         "membership_remove",
         "membership_transfer",
         "legacy_observed",
+        "repository_publication_requested",
+        "repository_publication_consented",
+        "repository_revision_pinned",
+        "repository_publication_approved",
+        "repository_publication_revoked",
     }
     allowed_actor_kinds = {"user", "admin_operator", "system", "legacy_migration"}
     result = []
