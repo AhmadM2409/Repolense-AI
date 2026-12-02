@@ -36,6 +36,7 @@ class WorkspacePermission(StrEnum):
     OWNERSHIP_TRANSFER = "workspace.ownership.transfer"
     WORKSPACE_SUSPEND = "workspace.suspend"
     AUDIT_READ = "workspace.audit.read"
+    SUSPENDED_METADATA_READ = "workspace.suspended_metadata.read"
 
     REPOSITORY_READ = "repository.read"
     REPOSITORY_CREATE = "repository.create"
@@ -63,6 +64,7 @@ WORKSPACE_PERMISSIONS = frozenset(
         WorkspacePermission.OWNERSHIP_TRANSFER,
         WorkspacePermission.WORKSPACE_SUSPEND,
         WorkspacePermission.AUDIT_READ,
+        WorkspacePermission.SUSPENDED_METADATA_READ,
     }
 )
 FUTURE_RESOURCE_PERMISSIONS = frozenset(set(WorkspacePermission) - WORKSPACE_PERMISSIONS)
@@ -211,12 +213,21 @@ async def authorize_workspace_permission(
     user_is_active, workspace_status, role_value, membership_status = row
     if not user_is_active:
         raise HTTPException(status_code=401, detail="Invalid authentication credentials")
-    if workspace_status != "active" or membership_status != "active":
+    if membership_status != "active":
         raise HTTPException(status_code=404, detail="Workspace or membership not found")
     try:
         role = WorkspaceRole(role_value)
     except (ValueError, TypeError):
         raise HTTPException(status_code=403, detail="Permission denied") from None
+    if workspace_status == "suspended":
+        if normalized_permission is not WorkspacePermission.SUSPENDED_METADATA_READ:
+            raise HTTPException(status_code=404, detail="Workspace or membership not found")
+        if role is not WorkspaceRole.OWNER:
+            raise HTTPException(status_code=403, detail="Permission denied")
+    elif workspace_status != "active":
+        raise HTTPException(status_code=404, detail="Workspace or membership not found")
+    elif normalized_permission is WorkspacePermission.SUSPENDED_METADATA_READ:
+        raise HTTPException(status_code=403, detail="Permission denied")
     if not _role_allows(role, normalized_permission):
         raise HTTPException(status_code=403, detail="Permission denied")
     return WorkspaceAuthorization(workspace, principal, role, normalized_permission)

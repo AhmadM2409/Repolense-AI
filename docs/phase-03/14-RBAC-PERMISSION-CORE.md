@@ -16,6 +16,7 @@ No migration is required: the service reads the current `users`, `workspaces`, a
 | Permission | Owner | Administrator | Maintainer | Viewer |
 |---|---:|---:|---:|---:|
 | Workspace metadata | Allow | Allow | Allow | Allow |
+| Suspended-workspace recovery metadata | Allow, minimal projection only | Deny | Deny | Deny |
 | View member list | Allow | Allow | Deny | Deny |
 | Propose / suspend / remove non-Owner membership | Allow | Allow | Deny | Deny |
 | Change non-Owner role | Allow | Allow | Deny | Deny |
@@ -54,10 +55,13 @@ resource-specific isolation and ownership checks.
 workspace ID, and one enum/allowlisted permission. It reads user activity, workspace
 status, membership status, and role together from current database state. It accepts
 no caller-supplied role and does not rely on token role claims or cached ORM object
-attributes. Only an active user with an active membership in an active workspace is
-eligible. Unknown permissions, invalid role values, non-active membership states,
-unavailable workspaces, and permissions outside this phase fail closed. A mismatched
-workspace ID cannot use membership in another workspace.
+attributes. Ordinary workspace permissions require an active user, active
+membership, and active workspace. The Phase 3.3B recovery-metadata exception
+allows only an active Owner of a suspended workspace to read the minimal recovery
+projection; it grants no mutation permission. Unknown permissions, invalid role
+values, non-active membership states, unavailable workspaces, and permissions
+outside this phase fail closed. A mismatched workspace ID cannot use membership in
+another workspace.
 
 Workspace authorization results are not resource grants. Callers handling existing
 repository or other resource operations must continue the individual owner checks.

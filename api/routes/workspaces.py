@@ -1,6 +1,7 @@
 """Workspace metadata and lifecycle endpoints."""
 
-from typing import Annotated
+from datetime import datetime
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
@@ -43,6 +44,46 @@ class WorkspaceEntry(BaseModel):
     membership: MembershipView
 
 
+class PendingWorkspaceMetadata(BaseModel):
+    id: UUID
+    name: str
+
+
+class PendingMembershipMetadata(BaseModel):
+    id: UUID
+    role: str
+    status: str
+    created_at: datetime
+
+
+class PendingWorkspaceEntry(BaseModel):
+    workspace: PendingWorkspaceMetadata
+    membership: PendingMembershipMetadata
+
+
+class RecoveryWorkspaceEntry(BaseModel):
+    id: UUID
+    name: str
+    status: str
+
+
+class WorkspaceRename(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
+
+class AuditEventView(BaseModel):
+    event_type: str
+    timestamp: datetime
+    actor_identifier: UUID | None
+    actor_kind: Literal["user", "admin_operator", "system", "legacy_migration"]
+    target_identifier: UUID | None
+    previous_role: str | None
+    new_role: str | None
+    previous_status: str | None
+    new_status: str | None
+
+
 class MembershipChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
     role: lifecycle.Role | None = None
@@ -55,20 +96,66 @@ async def create(payload: WorkspaceCreate, actor: Actor, db: Database):
     return result
 
 
-@router.get("", response_model=list[WorkspaceEntry])
+@router.get(
+    "", response_model=list[WorkspaceEntry | PendingWorkspaceEntry | RecoveryWorkspaceEntry]
+)
 async def list_workspaces(actor: Actor, db: Database):
-    return [
-        WorkspaceEntry(workspace=w, membership=m) for w, m in await lifecycle.visible(db, actor.id)
-    ]
+    entries = []
+    for workspace, membership in await lifecycle.visible(db, actor.id):
+        if membership.status == "pending":
+            entries.append(
+                PendingWorkspaceEntry(
+                    workspace=PendingWorkspaceMetadata(id=workspace.id, name=workspace.name),
+                    membership=PendingMembershipMetadata(
+                        id=membership.id,
+                        role=membership.role,
+                        status=membership.status,
+                        created_at=membership.created_at,
+                    ),
+                )
+            )
+        elif workspace.status == "suspended":
+            entries.append(
+                RecoveryWorkspaceEntry(
+                    id=workspace.id, name=workspace.name, status=workspace.status
+                )
+            )
+        else:
+            entries.append(WorkspaceEntry(workspace=workspace, membership=membership))
+    return entries
 
 
-@router.get("/{workspace_id}", response_model=WorkspaceEntry)
+@router.get(
+    "/{workspace_id}",
+    response_model=WorkspaceEntry | PendingWorkspaceEntry | RecoveryWorkspaceEntry,
+)
 async def get_workspace(workspace_id: UUID, actor: Actor, db: Database):
     rows = await lifecycle.visible(db, actor.id, str(workspace_id))
     if not rows:
         raise lifecycle._missing()
     workspace, membership = rows[0]
+    if membership.status == "pending":
+        return PendingWorkspaceEntry(
+            workspace=PendingWorkspaceMetadata(id=workspace.id, name=workspace.name),
+            membership=PendingMembershipMetadata(
+                id=membership.id,
+                role=membership.role,
+                status=membership.status,
+                created_at=membership.created_at,
+            ),
+        )
+    if workspace.status == "suspended":
+        return RecoveryWorkspaceEntry(id=workspace.id, name=workspace.name, status=workspace.status)
     return WorkspaceEntry(workspace=workspace, membership=membership)
+
+
+@router.patch("/{workspace_id}", response_model=WorkspaceView)
+async def rename_workspace(
+    workspace_id: UUID, payload: WorkspaceRename, actor: Actor, db: Database
+):
+    result = await lifecycle.rename(db, actor.id, str(workspace_id), payload.name)
+    await db.commit()
+    return result
 
 
 @router.post("/{workspace_id}/suspend", response_model=WorkspaceView)
@@ -81,6 +168,11 @@ async def suspend(workspace_id: UUID, actor: Actor, db: Database):
 @router.get("/{workspace_id}/members", response_model=list[MembershipView])
 async def members(workspace_id: UUID, actor: Actor, db: Database):
     return await lifecycle.roster(db, actor.id, str(workspace_id))
+
+
+@router.get("/{workspace_id}/audit", response_model=list[AuditEventView])
+async def audit_history(workspace_id: UUID, actor: Actor, db: Database):
+    return await lifecycle.audit_history(db, actor.id, str(workspace_id))
 
 
 @router.post("/{workspace_id}/members/{user_id}/{action}", response_model=MembershipView)
