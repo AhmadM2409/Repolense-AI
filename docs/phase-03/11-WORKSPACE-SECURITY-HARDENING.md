@@ -1,7 +1,8 @@
 # Phase 3.2 Workspace Security Hardening
 
-Date: 2026-12-01  
-Branch: `codex/phase-3-2-security-hardening`  
+Date: 2026-12-01
+
+Branch: `codex/phase-3-2-security-hardening`
 Status: **PASS within the scoped service and operational paths; ready for review.**
 
 ## Changes
