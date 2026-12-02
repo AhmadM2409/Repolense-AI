@@ -114,18 +114,16 @@ async def test_invalid_final_never_published(database, actors, gemini, fault):
 async def test_scope_rechecked_after_planning(database, actors, gemini, fault):
     from sqlalchemy import select, update
 
-    from core.models import Profile, SourceChunk, User
+    from core.models import SourceChunk, User
 
     source = await prior.setup(database, actors)
 
     async def planner(*args):
         async with database() as other:
             if fault == "owner":
-                await other.execute(
-                    update(Profile)
-                    .where(Profile.id == actors["profiles"][0].id)
-                    .values(user_id=actors["users"][1].id)
-                )
+                from tests.database_probes import transfer_profile_owner
+
+                await transfer_profile_owner(other, actors["profiles"][0].id, actors["users"][1].id)
             elif fault == "inactive":
                 await other.execute(
                     update(User).where(User.id == actors["users"][0].id).values(is_active=False)

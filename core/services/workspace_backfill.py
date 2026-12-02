@@ -15,6 +15,7 @@ from core.models.workspace import (
     WorkspaceMembership,
     WorkspaceProfile,
 )
+from core.services.workspace_provisioning import lock_default_workspace_provisioning
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,144 @@ class RepairAuthorization:
     actor_reference: str
     operator_reference: str
     reason: str
+
+
+async def preview_default_workspace_repair(
+    db: AsyncSession, user_ids: list[str]
+) -> list[dict[str, object]]:
+    """Inspect explicit repair targets without writing or changing audit history.
+
+    The result is informational; the repair operation re-locks and revalidates all
+    state before applying changes. User emails and other account data are omitted.
+    """
+    if not db.in_transaction():
+        raise RuntimeError("workspace repair inspection requires a caller-owned transaction")
+    ids = sorted({str(UUID(user_id)) for user_id in user_ids})
+    if not ids:
+        raise ValueError("at least one explicit user ID is required")
+
+    users = list((await db.scalars(select(User).where(User.id.in_(ids)).order_by(User.id))).all())
+    user_map = {user.id: user for user in users}
+    workspaces = list(
+        (
+            await db.scalars(
+                select(Workspace)
+                .where(Workspace.created_by.in_(ids), Workspace.is_default.is_(True))
+                .order_by(Workspace.id)
+            )
+        ).all()
+    )
+    workspace_map = {workspace.created_by: workspace for workspace in workspaces}
+    workspace_ids = [workspace.id for workspace in workspaces]
+    members = (
+        list(
+            (
+                await db.scalars(
+                    select(WorkspaceMembership)
+                    .where(WorkspaceMembership.workspace_id.in_(workspace_ids))
+                    .order_by(WorkspaceMembership.workspace_id, WorkspaceMembership.user_id)
+                )
+            ).all()
+        )
+        if workspace_ids
+        else []
+    )
+    members_by_workspace: dict[str, list[WorkspaceMembership]] = {}
+    for member in members:
+        members_by_workspace.setdefault(member.workspace_id, []).append(member)
+    profiles = list(
+        (
+            await db.scalars(
+                select(Profile)
+                .where(Profile.user_id.in_(ids))
+                .order_by(Profile.user_id, Profile.id)
+            )
+        ).all()
+    )
+    profiles_by_user: dict[str, list[Profile]] = {}
+    for profile in profiles:
+        profiles_by_user.setdefault(profile.user_id, []).append(profile)
+    profile_ids = [profile.id for profile in profiles]
+    associations = (
+        list(
+            (
+                await db.scalars(
+                    select(WorkspaceProfile)
+                    .where(WorkspaceProfile.profile_id.in_(profile_ids))
+                    .order_by(WorkspaceProfile.profile_id)
+                )
+            ).all()
+        )
+        if profile_ids
+        else []
+    )
+    association_by_profile = {association.profile_id: association for association in associations}
+
+    result: list[dict[str, object]] = []
+    for user_id in ids:
+        user = user_map.get(user_id)
+        if user is None:
+            result.append(
+                {
+                    "user_id": user_id,
+                    "state": "blocked",
+                    "reason": "user_not_found",
+                    "missing_workspace": False,
+                    "missing_owner": False,
+                    "missing_profile_associations": 0,
+                }
+            )
+            continue
+
+        workspace = workspace_map.get(user_id)
+        user_profiles = profiles_by_user.get(user_id, [])
+        missing_workspace = workspace is None
+        missing_owner = workspace is None
+        missing_associations = 0
+        reasons: list[str] = []
+        if workspace is None:
+            missing_associations = len(user_profiles)
+            for profile in user_profiles:
+                association = association_by_profile.get(profile.id)
+                if association is not None:
+                    reasons.append("profile_association_mismatch")
+        else:
+            expected = "active" if user.is_active else "suspended"
+            if workspace.status != expected:
+                reasons.append("workspace_status_mismatch")
+            workspace_members = members_by_workspace.get(workspace.id, [])
+            owner = next((m for m in workspace_members if m.user_id == user_id), None)
+            if owner is None:
+                missing_owner = True
+                if any(m.user_id == user_id for m in workspace_members):
+                    reasons.append("existing_membership_not_owner")
+                if any(m.role == "owner" for m in workspace_members):
+                    reasons.append("different_owner_exists")
+            elif owner.role != "owner" or owner.status != expected:
+                reasons.append("owner_state_mismatch")
+            for profile in user_profiles:
+                association = association_by_profile.get(profile.id)
+                if association is None:
+                    missing_associations += 1
+                elif association.user_id != user_id or association.workspace_id != workspace.id:
+                    reasons.append("profile_association_mismatch")
+        result.append(
+            {
+                "user_id": user_id,
+                "state": "blocked"
+                if reasons
+                else (
+                    "repairable"
+                    if missing_workspace or missing_owner or missing_associations
+                    else "complete"
+                ),
+                "reason": ",".join(sorted(set(reasons))) or None,
+                "missing_workspace": missing_workspace,
+                "missing_owner": missing_owner,
+                "missing_profile_associations": missing_associations,
+            }
+        )
+    return result
 
 
 def authorize_repair(operator: str, reason: str) -> RepairAuthorization:
@@ -72,6 +211,7 @@ async def ensure_default_workspaces(
         # lock because all shared row locks follow the same workspace-first order.
         if db.bind.dialect.name == "postgresql":
             await db.execute(text("SELECT pg_advisory_xact_lock(1380273235, 17)"))
+        await lock_default_workspace_provisioning(db, ids)
         workspaces = list(
             (
                 await db.scalars(

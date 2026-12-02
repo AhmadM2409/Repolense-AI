@@ -5,7 +5,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import func, select, text, update
 
-from core.models import CareerInput, CareerSelection, Profile, Review, User
+from core.models import CareerInput, CareerSelection, Review, User
 from core.services import career_input as service
 from core.services import github_ingestion
 from ingestion.github import GitHubClient
@@ -81,11 +81,9 @@ async def test_snapshot_selection_auth_and_rollback(client, database, actors, di
         await db.rollback()
         assert (await db.get(CareerInput, item["id"])).job_description == JD
     async with database() as db:
-        await db.execute(
-            update(Profile)
-            .where(Profile.id == actors["profiles"][0].id)
-            .values(user_id=actors["users"][1].id)
-        )
+        from tests.database_probes import transfer_profile_owner
+
+        await transfer_profile_owner(db, actors["profiles"][0].id, actors["users"][1].id)
         await db.commit()
     assert (await client.get(path, headers=owner)).status_code == 404
     assert (await client.get(path, headers=foreign)).status_code == 404
@@ -276,6 +274,9 @@ async def test_partial_and_database_snapshot_guards(
             )
         await db.rollback()
         connection = await db.connection()
+        from tests.database_probes import clear_workspace_layer_for_legacy_downgrade
+
+        await clear_workspace_layer_for_legacy_downgrade(db)
 
         def refuse(conn):
             cfg = Config("alembic.ini")

@@ -299,11 +299,9 @@ async def test_recheck_across_real_async_ranking(
                     update(User).where(User.id == actors["users"][0].id).values(is_active=False)
                 )
             elif change == "ownership":
-                await db.execute(
-                    update(Profile)
-                    .where(Profile.id == actors["profiles"][0].id)
-                    .values(user_id=actors["users"][1].id)
-                )
+                from tests.database_probes import transfer_profile_owner
+
+                await transfer_profile_owner(db, actors["profiles"][0].id, actors["users"][1].id)
             elif change == "delete":
                 await db.execute(
                     delete(Repository).where(Repository.id == job.ingestion_result["repository_id"])

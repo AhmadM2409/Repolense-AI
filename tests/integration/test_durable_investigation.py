@@ -335,7 +335,7 @@ async def test_six_call_budget_survives_new_journal_and_callback_once(
 async def test_recovered_scope_change_never_reaches_planner(database, actors, monkeypatch, fault):
     from sqlalchemy import update
 
-    from core.models import Profile, SourceChunk, User
+    from core.models import SourceChunk, User
 
     uid, repo, rev, identity = await accepted(database, actors, monkeypatch)
     attempt = await claim(database, identity)
@@ -347,11 +347,9 @@ async def test_recovered_scope_change_never_reaches_planner(database, actors, mo
                 .values(text="corrupt")
             )
         elif fault == "owner":
-            await db.execute(
-                update(Profile)
-                .where(Profile.id == actors["profiles"][0].id)
-                .values(user_id=actors["users"][1].id)
-            )
+            from tests.database_probes import transfer_profile_owner
+
+            await transfer_profile_owner(db, actors["profiles"][0].id, actors["users"][1].id)
         else:
             await db.execute(update(User).where(User.id == uid).values(is_active=False))
         await db.commit()

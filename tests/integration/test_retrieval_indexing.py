@@ -10,7 +10,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import DBAPIError
 
 from core.config import settings
-from core.models import IngestedSource, Profile, Review, SourceChunk, User
+from core.models import IngestedSource, Review, SourceChunk, User
 from core.models.retrieval import ChunkEmbedding, RetrievalIndex
 from core.security import create_access_token
 from core.services import job_queue as queue
@@ -160,11 +160,9 @@ async def test_revocation_and_source_changes_across_network(
                     update(User).where(User.id == actors["users"][0].id).values(is_active=False)
                 )
             elif mutation == "owner":
-                await db.execute(
-                    update(Profile)
-                    .where(Profile.id == actors["profiles"][0].id)
-                    .values(user_id=actors["users"][1].id)
-                )
+                from tests.database_probes import transfer_profile_owner
+
+                await transfer_profile_owner(db, actors["profiles"][0].id, actors["users"][1].id)
             elif mutation == "source_delete":
                 await db.execute(
                     delete(IngestedSource).where(IngestedSource.revision_id == source.revision_id)
@@ -543,6 +541,11 @@ async def test_downgrade_refuses_index_history(database, actors):
     from alembic import command
 
     ident, _ = await submitted(database, actors)
+    async with database() as db:
+        from tests.database_probes import clear_workspace_layer_for_legacy_downgrade
+
+        await clear_workspace_layer_for_legacy_downgrade(db)
+        await db.commit()
     with pytest.raises(RuntimeError, match="destroy indexing history"):
         async with database.kw["bind"].begin() as connection:
 

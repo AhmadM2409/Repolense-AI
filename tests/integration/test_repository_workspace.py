@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import update
 
 from core.config import settings
-from core.models import Profile, User
+from core.models import User
 from core.services import durable_investigation
 from tests.embedding_fixtures import ingested
 from tests.integration.test_auth_authorization import bearer
@@ -80,11 +80,9 @@ async def test_history_owned_revision_bounds_and_transfer(client, database, acto
     assert (await client.get(path.replace(rev, str(uuid4())), headers=headers)).status_code == 404
     assert (await client.get(path + "?limit=21", headers=headers)).status_code == 422
     async with database() as db:
-        await db.execute(
-            update(Profile)
-            .where(Profile.id == actors["profiles"][0].id)
-            .values(user_id=actors["users"][1].id)
-        )
+        from tests.database_probes import transfer_profile_owner
+
+        await transfer_profile_owner(db, actors["profiles"][0].id, actors["users"][1].id)
         await db.commit()
     assert (await client.get(path, headers=headers)).status_code == 404
     moved = await client.get(path, headers=bearer(actors["users"][1].id))

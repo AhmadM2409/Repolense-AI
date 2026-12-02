@@ -1,12 +1,15 @@
 from uuid import UUID
+
 import structlog
 from sqlalchemy import select
 
-from core.services.authorization import require_active_user
+from api.schemas.profile import ProfileCreate, ProfileUpdate
+from core.models.ingested_source import IngestedSource
 from core.models.profile import Profile
 from core.models.review import Review
-from core.models.ingested_source import IngestedSource
-from api.schemas.profile import ProfileCreate, ProfileUpdate
+from core.models.workspace import WorkspaceProfile
+from core.services.authorization import require_active_user
+from core.services.workspace_provisioning import lock_default_workspace_for_profile
 
 log = structlog.get_logger()
 
@@ -22,6 +25,7 @@ async def create_profile(
     Create a new profile for a user.
     """
     user = await require_active_user(db, user_id)
+    workspace = await lock_default_workspace_for_profile(db, str(user.id))
     profile = Profile(
         user_id=user.id,
         github_username=data.github_username,
@@ -31,6 +35,14 @@ async def create_profile(
     )
     db.add(profile)
     try:
+        await db.flush()
+        db.add(
+            WorkspaceProfile(
+                workspace_id=workspace.id,
+                profile_id=profile.id,
+                user_id=user.id,
+            )
+        )
         await db.commit()
         await db.refresh(profile)
     except Exception:
@@ -48,9 +60,7 @@ async def get_profile(
     Get a profile by ID, checking ownership.
     """
     user = await require_active_user(db, user_id)
-    stmt = select(Profile).where(
-        (Profile.id == str(profile_id)) & (Profile.user_id == user.id)
-    )
+    stmt = select(Profile).where((Profile.id == str(profile_id)) & (Profile.user_id == user.id))
     result = await db.execute(stmt)
     return result.scalars().first()
 

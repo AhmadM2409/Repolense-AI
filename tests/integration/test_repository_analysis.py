@@ -35,6 +35,7 @@ async def start(client, actors, ingestion_id):
     result = response.json()
     assert result["status"] == "pending"
     from workers.run import tick
+
     await tick(service.AsyncSessionLocal, "analysis-regression-worker")
     return result
 
@@ -149,25 +150,30 @@ async def test_transaction_rolls_back_findings_and_evidence(client, database, ac
 
 async def test_expired_job_is_failed_and_retryable(database, actors):
     from core.services import job_queue
+
     source = await ingested(database, actors)
     uid = actors["users"][0].id
     async with database() as db:
         first, _ = await service.submit(db, source.id, uid)
         ident = first.id
         attempt = await job_queue.claim(db, "expired-worker", ident)
-        await db.execute(update(Review).where(Review.id == ident).values(
-            lease_expires_at=datetime.now(UTC)-timedelta(seconds=1)))
+        await db.execute(
+            update(Review)
+            .where(Review.id == ident)
+            .values(lease_expires_at=datetime.now(UTC) - timedelta(seconds=1))
+        )
         await db.commit()
         # Reads no longer perform recovery. The independent queue recovers automatically.
         assert (await service.get_job(db, ident, uid)).status == "processing"
         await db.rollback()
         assert await job_queue.recover(db) == 1
-        retried = await db.get(Review,ident)
+        retried = await db.get(Review, ident)
         assert retried.status == "pending" and retried.retry_at is not None
         retry, created = await service.submit(db, source.id, uid)
         assert not created and retry.id == ident
         with pytest.raises(job_queue.LostAttemptError):
             await attempt.checkpoint()
+
 
 @pytest.mark.parametrize("revocation", ["inactive", "ownership_transfer"])
 async def test_activity_and_ownership_rechecked_before_results(database, actors, revocation):
@@ -179,13 +185,9 @@ async def test_activity_and_ownership_rechecked_before_results(database, actors,
         if revocation == "inactive":
             action = "UPDATE users SET is_active=FALSE WHERE id='" + uid.replace("-", "") + "';"
         else:
-            action = (
-                "UPDATE profiles SET user_id='"
-                + actors["users"][1].id.replace("-", "")
-                + "' WHERE id='"
-                + pid.replace("-", "")
-                + "';"
-            )
+            from tests.database_probes import profile_owner_transfer_sql
+
+            action = await profile_owner_transfer_sql(db, pid, actors["users"][1].id)
         await revoke_processing_job(db, action)
         await db.commit()
         await service.process(db, ident, uid)
@@ -237,20 +239,26 @@ async def test_modified_evidence_cannot_be_served(client, database, actors):
 
 async def test_expired_ingestion_does_not_indefinitely_block_retry(database, actors):
     from core.services import github_ingestion, job_queue
+
     async with database() as db:
         first, _ = await github_ingestion.submit(
-            db,actors["profiles"][0].id,actors["users"][0].id,"example/project")
-        ident=first.id
-        await job_queue.claim(db,"crashed-ingestion",ident)
-        await db.execute(update(Review).where(Review.id==ident).values(
-            lease_expires_at=datetime.now(UTC)-timedelta(seconds=1)))
+            db, actors["profiles"][0].id, actors["users"][0].id, "example/project"
+        )
+        ident = first.id
+        await job_queue.claim(db, "crashed-ingestion", ident)
+        await db.execute(
+            update(Review)
+            .where(Review.id == ident)
+            .values(lease_expires_at=datetime.now(UTC) - timedelta(seconds=1))
+        )
         await db.commit()
-        assert await job_queue.recover(db)==1
-        previous=await db.get(Review,ident)
-        assert previous.status=="pending" and previous.retry_at is not None
-        retry,created=await github_ingestion.submit(
-            db,actors["profiles"][0].id,actors["users"][0].id,"example/project")
-        assert not created and retry.id==ident
+        assert await job_queue.recover(db) == 1
+        previous = await db.get(Review, ident)
+        assert previous.status == "pending" and previous.retry_at is not None
+        retry, created = await github_ingestion.submit(
+            db, actors["profiles"][0].id, actors["users"][0].id, "example/project"
+        )
+        assert not created and retry.id == ident
 
 
 async def test_inactive_user_cannot_read_any_new_analysis_resource(client, database, actors):

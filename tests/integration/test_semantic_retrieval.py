@@ -288,11 +288,9 @@ async def test_post_embedding_revalidation(client, database, actors, provider, m
                     update(User).where(User.id == actors["users"][0].id).values(is_active=False)
                 )
             elif fault == "owner":
-                await db.execute(
-                    update(Profile)
-                    .where(Profile.id == actors["profiles"][0].id)
-                    .values(user_id=actors["users"][1].id)
-                )
+                from tests.database_probes import transfer_profile_owner
+
+                await transfer_profile_owner(db, actors["profiles"][0].id, actors["users"][1].id)
             elif fault == "delete_index":
                 await db.execute(delete(RetrievalIndex).where(RetrievalIndex.id == ident))
             elif fault == "invalidate":

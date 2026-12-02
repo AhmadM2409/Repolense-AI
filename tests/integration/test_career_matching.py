@@ -378,7 +378,9 @@ async def test_aggregate_budget_survives_and_fails_closed(
     # full rolling minute a retryable 429. The assessment stays reviewable; nothing is spent.
     assert result.status_code == (429 if cap == "rate" else 409), result.text
     assert len(model.posts) == count
-    saved = await client.get(f"/career-assessments/{identity}", headers=bearer(actors["users"][0].id))
+    saved = await client.get(
+        f"/career-assessments/{identity}", headers=bearer(actors["users"][0].id)
+    )
     assert saved.json()["status"] == "review" and saved.json()["matches"] == []
     async with database() as db:
         after = await db.get(CareerAIBudget, 1)
@@ -388,11 +390,9 @@ async def test_aggregate_budget_survives_and_fails_closed(
 async def test_inflight_transfer_and_canonical_change(client, database, actors, portfolio, model):
     async def revoke():
         async with database() as db:
-            await db.execute(
-                update(Profile)
-                .where(Profile.id == actors["profiles"][0].id)
-                .values(user_id=actors["users"][1].id)
-            )
+            from tests.database_probes import transfer_profile_owner
+
+            await transfer_profile_owner(db, actors["profiles"][0].id, actors["users"][1].id)
             await db.commit()
 
     model.hook = revoke
@@ -593,7 +593,9 @@ async def test_per_assessment_budget_and_immutable_requirements(
         await db.commit()
     result = await match(client, actors, identity)
     assert result.status_code == 409 and "fewer than two" in result.text  # Preflight, no POST.
-    saved = await client.get(f"/career-assessments/{identity}", headers=bearer(actors["users"][0].id))
+    saved = await client.get(
+        f"/career-assessments/{identity}", headers=bearer(actors["users"][0].id)
+    )
     assert saved.json()["inference_spent"] == 10 and len(model.posts) == 2
 
 
@@ -663,6 +665,9 @@ async def test_concurrent_assessments_share_atomic_aggregate_budget(
     assert len(model.posts) == 6  # exactly the two remaining aggregate reservations are spent
     async with database() as db:
         assert (await db.get(CareerAIBudget, 1)).spent == 100
+        from tests.database_probes import clear_workspace_layer_for_legacy_downgrade
+
+        await clear_workspace_layer_for_legacy_downgrade(db)
         connection = await db.connection()
 
         def downgrade(conn):

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.models.user import User
 from core.models.workspace import Workspace, WorkspaceAuditEvent, WorkspaceMembership
+from core.services.workspace_provisioning import lock_default_workspace_provisioning
 
 Role = Literal["administrator", "maintainer", "viewer"]
 Action = Literal["propose", "accept", "reject", "role", "suspend", "remove", "transfer"]
@@ -43,6 +44,67 @@ async def create(db: AsyncSession, actor: str, name: str) -> Workspace:
     await db.flush()
     db.add(WorkspaceMembership(workspace_id=workspace.id, user_id=actor, role="owner"))
     _audit(db, workspace, actor, "workspace_created", owner_id=actor)
+    await db.flush()
+    return workspace
+
+
+async def create_default_personal(db: AsyncSession, actor: str) -> Workspace:
+    """Provision one active personal workspace without taking transaction ownership.
+
+    Registration calls this after flushing the new User and commits only after the
+    workspace, Owner membership, and audit event have all been flushed. The
+    per-user transaction advisory lock coordinates this path with the controlled
+    historical repair path. Existing workspace/member rows follow the normal row
+    lock order; when provisioning a genuinely new user those rows do not yet exist,
+    so the active User row is checked before the new workspace and membership are
+    inserted. Database uniqueness constraints remain the final duplicate guard.
+    """
+    await lock_default_workspace_provisioning(db, [actor])
+    workspace = await db.scalar(
+        select(Workspace)
+        .where(Workspace.created_by == actor, Workspace.is_default.is_(True))
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if workspace is not None:
+        members = (
+            await db.scalars(
+                select(WorkspaceMembership)
+                .where(WorkspaceMembership.workspace_id == workspace.id)
+                .order_by(WorkspaceMembership.user_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).all()
+        owner = next((m for m in members if m.user_id == actor), None)
+        if (
+            workspace.status == "active"
+            and owner is not None
+            and _is_owner(owner)
+            and actor in await _active_users(db, {actor})
+        ):
+            return workspace
+        raise _conflict("Default workspace state requires controlled reconciliation")
+
+    # For a new user no Workspace or Membership row exists to lock first.
+    if actor not in await _active_users(db, {actor}):
+        raise _missing()
+    workspace = Workspace(
+        name="Personal workspace",
+        created_by=actor,
+        is_default=True,
+        status="active",
+    )
+    db.add(workspace)
+    await db.flush()
+    owner = WorkspaceMembership(
+        workspace_id=workspace.id,
+        user_id=actor,
+        role="owner",
+        status="active",
+    )
+    db.add(owner)
+    _audit(db, workspace, actor, "workspace_created", owner_id=actor, personal_default=True)
     await db.flush()
     return workspace
 

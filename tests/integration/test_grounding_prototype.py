@@ -11,11 +11,11 @@ from fastapi import HTTPException
 from sqlalchemy import select, update
 
 from core.database import get_db
-from core.models import Profile, SourceChunk, User
-from tests.support.grounding import prototype as p
+from core.models import SourceChunk, User
 from rag.generator.local_provider import GenerationError, GenerationResult
 from tests.embedding_fixtures import ingested
 from tests.integration import test_semantic_retrieval as base
+from tests.support.grounding import prototype as p
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
@@ -167,10 +167,10 @@ async def test_inflight_revalidation_and_unlocked_http(experiment, database, act
         else:
             async with database() as db:
                 if fault == "owner":
-                    await db.execute(
-                        update(Profile)
-                        .where(Profile.id == actors["profiles"][0].id)
-                        .values(user_id=actors["users"][1].id)
+                    from tests.database_probes import transfer_profile_owner
+
+                    await transfer_profile_owner(
+                        db, actors["profiles"][0].id, actors["users"][1].id
                     )
                 elif fault == "inactive":
                     await db.execute(
