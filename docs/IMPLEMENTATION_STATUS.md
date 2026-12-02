@@ -795,21 +795,45 @@ workspace roles can grant shared repository or evidence access.
 
 ## Original Multi-Tenant RAG 3.4A — resource isolation architecture — 2026-12-02
 
-**Design-only; implementation has not started.** Main includes Phase 3.3C at
-`530691c620033fe99959e24f5f02534c97857c35`. Current resource access remains
-User → Profile owner-scoped. Workspace membership and profile association do not
-grant access to repositories, revisions, indexes, retrieval, reports, jobs,
-workers, or MCP tools. The Phase 3.3A resource permission matrix remains
-fail-closed. No code, migration, or shared-resource behavior was added.
-
-The recommended first tenancy model is an explicit, audited publication of
-selected immutable repository revisions into a workspace. It preserves private
-profiles and source ownership, does not backfill historical resources as shared,
-and requires live membership plus exact workspace/repository/revision scope on
-each access. See the
+**Complete as a design milestone.** Main includes Phase 3.3C at
+`530691c620033fe99959e24f5f02534c97857c35`. The architecture selects explicit,
+revision-pinned publication of existing personal repositories; it does not
+backfill or implicitly share historical resources. Current resource access
+remains User → Profile owner-scoped. Workspace membership/profile association
+does not grant repository, revision, index, retrieval, report, job, worker, or MCP
+access. See the
 [Phase 3.4A architecture record](phase-03/17-MULTI-TENANT-RESOURCE-ISOLATION-ARCHITECTURE.md)
-for the ownership inventory, additive schema sequence, retrieval/worker/MCP
-design, threat model, tests, milestones, and unresolved product/security
-decisions. Phase 3.4B remains blocked pending approval of the publication model,
-dual-consent policy, data retention and revocation rules, shared-inference
-consent/budget ownership, job visibility, and RLS operations.
+for the inventory, threat model, approved policies, and milestone gates.
+
+## Original Multi-Tenant RAG 3.4B — publication schema — 2026-12-02
+
+**Implemented locally; shared access remains disabled.** Additive Alembic revision
+018 adds `workspace_repository_publications` and
+`workspace_repository_revision_pins`, plus a composite revision unique key. It
+adds no publication rows or workspace resource permissions. Composite FKs bind
+workspace/repository/profile/owner and exact revision identity; a partial unique
+index prevents conflicting pending/active publications. PostgreSQL triggers make
+pins immutable and serialize pin creation with parent publication state, rejecting
+new pins after revocation. Consent and approval are stored as explicit lifecycle
+fields; schema constraints do not substitute for future current-state
+authorization or transactional audit operations.
+
+On disposable Python 3.13 / PostgreSQL 16 + pgvector, the focused schema and
+migration selection passed **26 tests**. It covered clean and populated migration
+chains, unchanged personal data, composite-FK mismatches, uniqueness including
+concurrent inserts, lifecycle checks, pin immutability/revocation, and safe versus
+refused downgrade. The broader owner-only/workspace regression selection reported
+**99 passed, 2 timed out** under sustained disposable-PostgreSQL test load; both
+specific tests passed when rerun alone (**2 passed**). Ruff passed with the
+repository's existing `SIM117` finding excluded; Ruff, `git diff --check`, prior
+isolated Black formatting, and offline Alembic DDL validation passed. A repeated
+host-side Black check did not return and was interrupted. The full backend suite
+was attempted but stopped near 25% after prolonged runtime without a final
+summary, so it is not verified and remains required before the final Phase 3.4
+pull request. No existing database, Kubernetes resource, or production data was
+changed.
+
+Phase 3.4C–3.4H remain unimplemented: resource authorization, publication APIs and
+shared reads, retrieval isolation, durable job/worker revocation, MCP enforcement,
+and staged activation. Personal owner-only authorization remains authoritative.
+See [Phase 3.4B schema record](phase-03/18-RESOURCE-PUBLICATION-SCHEMA.md).

@@ -97,7 +97,9 @@ async def test_upgrade_retains_existing_data_and_matches_models(existing):
                 assert conn.scalar(text("SELECT sections FROM reviews")) == []
                 assert conn.scalar(text("SELECT count(*) FROM ingested_sources")) == 1
                 assert conn.scalar(text("SELECT count(*) FROM findings")) == 0
-            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "017"
+            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "018"
+            assert conn.scalar(text("SELECT count(*) FROM workspace_repository_publications")) == 0
+            assert conn.scalar(text("SELECT count(*) FROM workspace_repository_revision_pins")) == 0
             conn.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
             assert (
                 compare_metadata(
@@ -118,7 +120,7 @@ async def test_upgrade_retains_existing_data_and_matches_models(existing):
                     conn.begin_nested(),
                 ):
                     command.downgrade(cfg, "002")
-                assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "017"
+                assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "018"
                 assert (
                     conn.scalar(text("SELECT resume_text FROM profiles")) == "actual uploaded text"
                 )
@@ -250,6 +252,110 @@ def test_postgresql_offline_migration_ddl():
     assert "uq_workspace_profile_one_workspace" in sql
     assert "fk_workspace_profile_owner_membership" not in sql
     assert "uq_workspace_single_owner" not in sql
+    assert "CREATE TABLE workspace_repository_publications" in sql
+    assert "CREATE TABLE workspace_repository_revision_pins" in sql
+    assert "uq_revision_repository_profile_scope" in sql
+    assert "guard_workspace_repository_revision_pin" in sql
+
+
+@pytest.mark.asyncio
+async def test_018_empty_publication_layer_downgrades_safely():
+    async with isolated_engine() as engine, engine.begin() as connection:
+
+        def exercise(conn):
+            cfg = config(conn)
+            command.upgrade(cfg, "head")
+            assert conn.scalar(text("SELECT count(*) FROM workspace_repository_publications")) == 0
+            assert conn.scalar(text("SELECT count(*) FROM workspace_repository_revision_pins")) == 0
+            command.downgrade(cfg, "017")
+            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "017"
+            names = set(inspect(conn).get_table_names())
+            assert "workspace_repository_publications" not in names
+            assert "workspace_repository_revision_pins" not in names
+            command.upgrade(cfg, "018")
+
+        await connection.run_sync(exercise)
+
+
+@pytest.mark.asyncio
+async def test_018_downgrade_refuses_existing_publication():
+    async with isolated_engine() as engine, engine.begin() as connection:
+
+        def exercise(conn):
+            cfg = config(conn)
+            command.upgrade(cfg, "head")
+            metadata = MetaData()
+            metadata.reflect(conn)
+            now = datetime.now(UTC)
+            user_id, workspace_id, profile_id, repository_id, revision_id, publication_id = (
+                str(uuid4()) for _ in range(6)
+            )
+            conn.execute(
+                text("""
+                    INSERT INTO users (id,email,hashed_password,created_at,updated_at,is_active)
+                    VALUES (:id,'publication@test.invalid','fixture',:now,:now,true)
+                """),
+                {"id": user_id, "now": now},
+            )
+            conn.execute(
+                text("""
+                    INSERT INTO workspaces
+                        (id,name,created_by,is_default,status,created_at,updated_at)
+                    VALUES (:id,'Publication fixture',:user,false,'active',:now,:now)
+                """),
+                {"id": workspace_id, "user": user_id, "now": now},
+            )
+            conn.execute(
+                text("""
+                    INSERT INTO profiles (id,user_id,created_at,updated_at)
+                    VALUES (:id,:user,:now,:now)
+                """),
+                {"id": profile_id, "user": user_id, "now": now},
+            )
+            conn.execute(
+                text("""
+                    INSERT INTO repositories (id,profile_id,provider,full_name)
+                    VALUES (:id,:profile,'github','fixture/publication')
+                """),
+                {"id": repository_id, "profile": profile_id},
+            )
+            conn.execute(
+                text("""
+                    INSERT INTO repository_revisions (id,repository_id,profile_id,commit_sha)
+                    VALUES (:id,:repo,:profile,:sha)
+                """),
+                {
+                    "id": revision_id,
+                    "repo": repository_id,
+                    "profile": profile_id,
+                    "sha": "a" * 40,
+                },
+            )
+            conn.execute(
+                text("""
+                    INSERT INTO workspace_repository_publications
+                        (id,workspace_id,repository_id,profile_id,resource_owner_id,
+                         published_by_user_id,status,consented_at,created_at,updated_at)
+                    VALUES (:id,:workspace,:repo,:profile,:user,:user,'pending',:now,:now,:now)
+                """),
+                {
+                    "id": publication_id,
+                    "workspace": workspace_id,
+                    "repo": repository_id,
+                    "profile": profile_id,
+                    "user": user_id,
+                    "now": now,
+                },
+            )
+            with (
+                pytest.raises(RuntimeError, match="workspace publication data exists"),
+                conn.begin_nested(),
+            ):
+                command.downgrade(cfg, "017")
+            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "018"
+            assert conn.scalar(text("SELECT count(*) FROM workspace_repository_publications")) == 1
+
+        await connection.run_sync(exercise)
 
 
 @pytest.mark.asyncio

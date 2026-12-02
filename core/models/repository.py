@@ -1,17 +1,19 @@
 """Repository identities and immutable revisions owned through existing profiles."""
 
 from uuid import uuid4
+
 from sqlalchemy import (
-    String,
+    CheckConstraint,
     ForeignKey,
     ForeignKeyConstraint,
+    String,
     UniqueConstraint,
-    CheckConstraint,
     event,
     inspect,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
+
 from core.database import Base
 
 
@@ -50,6 +52,9 @@ class RepositoryRevision(Base):
             name="fk_revision_repository_scope",
         ),
         UniqueConstraint("id", "profile_id", name="uq_revision_scope"),
+        UniqueConstraint(
+            "id", "repository_id", "profile_id", name="uq_revision_repository_profile_scope"
+        ),
         UniqueConstraint("repository_id", "commit_sha", name="uq_revision_sha"),
         CheckConstraint(
             "length(commit_sha) = 40 AND commit_sha = lower(commit_sha) AND length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(commit_sha, '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')) = 0",

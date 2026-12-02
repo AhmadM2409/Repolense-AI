@@ -517,7 +517,7 @@ async def test_downgrade_refuses_unrepresentable_cancelled_history(database, act
             await connection.run_sync(downgrade)
     async with database() as db:
         assert (await db.get(Review, ident)).status == "cancelled"
-        assert await db.scalar(text("SELECT version_num FROM alembic_version")) == "017"
+        assert await db.scalar(text("SELECT version_num FROM alembic_version")) == "018"
 
 
 async def test_two_real_worker_processes_compete_for_single_attempt(database, actors):
