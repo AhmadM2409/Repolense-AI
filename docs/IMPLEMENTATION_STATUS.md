@@ -721,3 +721,18 @@ were made. Historical users from the migration-015/Phase-3.2D gap require explic
 operator dry-run review and, if approved, the gated audited repair procedure. Stored
 workspace roles still grant no shared resource access; RBAC and retrieval isolation
 remain deferred. See the [Phase 3.2D report](phase-03/12-REGISTRATION-PROFILE-COMPATIBILITY.md).
+
+## Original Multi-Tenant RAG 3.3A — RBAC permission core — 2026-12-02
+
+**Implemented locally on `codex/phase-3-3a-rbac-permission-core`; not pushed.**
+Added a centralized permission enum and immutable Owner/Administrator/Maintainer/
+Viewer matrix, with current-database checks for active user, workspace, and
+membership state. Known future repository, indexing, retrieval, report, job, and
+MCP read permissions are explicitly represented but rejected by the 3.3A scope
+guard. Existing resource owner checks, lifecycle routes, and database schema are
+unchanged; no shared access is enabled. Verification: **173 focused unit and
+PostgreSQL authorization/lifecycle/auth tests passed**, plus **3 repository/profile
+owner-only regression tests passed**. Ruff and formatting passed. The broader
+backend suite was stopped at 7% due to local-runner slowness and is not claimed as
+passing. See
+[Phase 3.3A implementation record](phase-03/14-RBAC-PERMISSION-CORE.md).
