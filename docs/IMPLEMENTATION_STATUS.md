@@ -770,3 +770,25 @@ changed by Phase 3.3B. The final visibility change is covered by the focused tes
 checks pass for changed Python files;
 `git diff --check` passes. See the
 [Phase 3.3B implementation record](phase-03/15-WORKSPACE-RBAC-APIS.md).
+
+## Original Multi-Tenant RAG 3.3C — RBAC security integration and compatibility — 2026-12-02
+
+**Locally verified on `codex/phase-3-3c-rbac-security-integration`; not published.**
+Added PostgreSQL integration coverage showing workspace roles do not grant
+cross-user profile, repository, revision, ingestion, retrieval/index, report,
+job/worker, durable investigation, or MCP access. The tests cover API and
+service entry points, current database authorization after role/membership/user
+state changes, minimal suspended-workspace metadata, and concurrent
+Administrator-demotion/proposal and ownership-transfer/removal outcomes. A
+deterministic analysis report remains owner-only. No application behavior,
+schema, or migration was changed. See the
+[Phase 3.3C security integration record](phase-03/16-RBAC-SECURITY-INTEGRATION.md).
+
+In isolated Python 3.13 / PostgreSQL 16 + pgvector: **9 new focused tests
+passed** and the CI-equivalent full backend suite passed **1,961 tests, with 1
+skipped and 1 deselected**. The deselection is the CI-documented live local
+Nomic retrieval quality test. Ruff correctness, Black formatting, and
+`git diff --check` passed. Existing deprecation warnings remain. No model
+inference or external service requests were made. Phase 3.4 tenant-scoped
+resource/retrieval authorization remains unimplemented and required before
+workspace roles can grant shared repository or evidence access.
