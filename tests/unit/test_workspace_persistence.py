@@ -1,15 +1,17 @@
 """Fast relational-contract and backfill checks independent of external services."""
 
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import event, select
+from sqlalchemy import event, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from core.models import Profile, User, Workspace, WorkspaceMembership, WorkspaceProfile
-from core.services.workspace_backfill import ensure_default_workspaces
+from core.models.workspace import WorkspaceAuditEvent
+from core.services.workspace_backfill import authorize_repair, ensure_default_workspaces
 
 
 @pytest_asyncio.fixture
@@ -19,6 +21,9 @@ async def workspace_db():
     @event.listens_for(engine.sync_engine, "connect")
     def enable_foreign_keys(connection, _record):
         connection.execute("PRAGMA foreign_keys=ON")
+        connection.create_function(
+            "now", 0, lambda: datetime.now(UTC).replace(tzinfo=None).isoformat(sep=" ")
+        )
 
     async with engine.begin() as connection:
         await connection.run_sync(
@@ -30,6 +35,7 @@ async def workspace_db():
                     Workspace.__table__,
                     WorkspaceMembership.__table__,
                     WorkspaceProfile.__table__,
+                    WorkspaceAuditEvent.__table__,
                 ],
             )
         )
@@ -38,7 +44,10 @@ async def workspace_db():
 
 
 @pytest.mark.asyncio
-async def test_backfill_is_atomic_and_creates_active_owner_for_active_workspace(workspace_db):
+async def test_backfill_is_atomic_and_creates_active_owner_for_active_workspace(
+    workspace_db, monkeypatch
+):
+    monkeypatch.setenv("REPOLENS_WORKSPACE_REPAIR_ENABLED", "1")
     active = User(
         id=str(uuid4()), email="active@example.invalid", hashed_password="x", is_active=True
     )
@@ -51,7 +60,11 @@ async def test_backfill_is_atomic_and_creates_active_owner_for_active_workspace(
         profiles = [Profile(id=str(uuid4()), user_id=active.id) for _ in range(2)]
         db.add_all(profiles)
         await db.flush()
-        await ensure_default_workspaces(db)
+        await ensure_default_workspaces(
+            db,
+            [active.id, inactive.id],
+            authorize_repair("ops-test", "restore workspace baseline"),
+        )
 
     async with workspace_db() as db:
         workspaces = list((await db.scalars(select(Workspace))).all())
@@ -75,13 +88,15 @@ async def test_backfill_is_atomic_and_creates_active_owner_for_active_workspace(
 
 
 @pytest.mark.asyncio
-async def test_backfill_is_idempotent_and_keeps_zero_profile_users(workspace_db):
+async def test_backfill_is_idempotent_and_keeps_zero_profile_users(workspace_db, monkeypatch):
+    monkeypatch.setenv("REPOLENS_WORKSPACE_REPAIR_ENABLED", "1")
     user = User(id=str(uuid4()), email="empty@example.invalid", hashed_password="x", is_active=True)
     async with workspace_db() as db, db.begin():
         db.add(user)
         await db.flush()
-        await ensure_default_workspaces(db)
-        await ensure_default_workspaces(db)
+        authorization = authorize_repair("ops-test", "ensure new legacy workspace")
+        assert await ensure_default_workspaces(db, [user.id], authorization) == 1
+        assert await ensure_default_workspaces(db, [user.id], authorization) == 0
     async with workspace_db() as db:
         assert await db.scalar(select(Workspace.id).where(Workspace.created_by == user.id))
         assert await db.scalar(
@@ -92,6 +107,21 @@ async def test_backfill_is_idempotent_and_keeps_zero_profile_users(workspace_db)
             )
         )
         assert await db.scalar(select(WorkspaceProfile.profile_id)) is None
+        event = await db.scalar(select(WorkspaceAuditEvent))
+        assert event.actor_kind == "admin_operator" and event.actor_id is None
+        assert event.actor_reference.endswith("|ops-test")
+        assert event.details["reason"] == "ensure new legacy workspace"
+        assert await db.scalar(select(func.count()).select_from(WorkspaceAuditEvent)) == 1
+
+
+@pytest.mark.asyncio
+async def test_repair_requires_operational_gate_and_reason(workspace_db, monkeypatch):
+    monkeypatch.delenv("REPOLENS_WORKSPACE_REPAIR_ENABLED", raising=False)
+    with pytest.raises(PermissionError):
+        authorize_repair("ops-test", "repair")
+    monkeypatch.setenv("REPOLENS_WORKSPACE_REPAIR_ENABLED", "1")
+    with pytest.raises(ValueError):
+        authorize_repair("ops-test", "  ")
 
 
 @pytest.mark.asyncio
