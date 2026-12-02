@@ -792,3 +792,24 @@ Nomic retrieval quality test. Ruff correctness, Black formatting, and
 inference or external service requests were made. Phase 3.4 tenant-scoped
 resource/retrieval authorization remains unimplemented and required before
 workspace roles can grant shared repository or evidence access.
+
+## Original Multi-Tenant RAG 3.4A — resource isolation architecture — 2026-12-02
+
+**Design-only; implementation has not started.** Main includes Phase 3.3C at
+`530691c620033fe99959e24f5f02534c97857c35`. Current resource access remains
+User → Profile owner-scoped. Workspace membership and profile association do not
+grant access to repositories, revisions, indexes, retrieval, reports, jobs,
+workers, or MCP tools. The Phase 3.3A resource permission matrix remains
+fail-closed. No code, migration, or shared-resource behavior was added.
+
+The recommended first tenancy model is an explicit, audited publication of
+selected immutable repository revisions into a workspace. It preserves private
+profiles and source ownership, does not backfill historical resources as shared,
+and requires live membership plus exact workspace/repository/revision scope on
+each access. See the
+[Phase 3.4A architecture record](phase-03/17-MULTI-TENANT-RESOURCE-ISOLATION-ARCHITECTURE.md)
+for the ownership inventory, additive schema sequence, retrieval/worker/MCP
+design, threat model, tests, milestones, and unresolved product/security
+decisions. Phase 3.4B remains blocked pending approval of the publication model,
+dual-consent policy, data retention and revocation rules, shared-inference
+consent/budget ownership, job visibility, and RLS operations.

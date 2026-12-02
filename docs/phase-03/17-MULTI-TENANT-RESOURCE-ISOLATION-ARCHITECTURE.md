@@ -1,0 +1,405 @@
+# Phase 3.4A — Multi-Tenant Resource Isolation Architecture
+
+**Status: design only.** No application behavior, migration, permission activation,
+or shared-resource access is introduced by this document. The verified baseline is
+main commit `530691c620033fe99959e24f5f02534c97857c35` (Phase 3.3C merge).
+The current Alembic history ends at revision 017. Existing personal resource
+ownership remains mandatory until a later, separately tested implementation is
+approved and complete.
+
+## 1. Current resource and authorization inventory
+
+| Resource | Current identity / constraints | Creation and read path; current authorization | Workspace state today |
+|---|---|---|---|
+| User and profile | `core/models/user.py::User`; `core/models/profile.py::Profile`; `Profile.user_id → users.id`; `uq_profiles_id_user`. | `api/middleware/auth.py::get_current_user` rechecks active user. `/profiles` routes call `core/services/profile_service.py::get_profile`; profile mutations are owner-scoped. | No tenant field on Profile. |
+| Workspace and members | `core/models/workspace.py::{Workspace,WorkspaceMembership,WorkspaceProfile,WorkspaceAuditEvent}`. Membership unique `(workspace_id,user_id)` with role/status checks. | `/workspaces` is served by `api/routes/workspaces.py`; `workspace_authorization.authorize_workspace_permission` reads current user, workspace, role, and membership status. Mutations use `workspace_lifecycle` and transactional audit rows. | Workspace membership authorizes workspace administration only. Resource permissions in the matrix are rejected. |
+| Workspace/profile association | `WorkspaceProfile` unique by `profile_id`; composite FKs bind `(workspace_id,user_id)` to `(workspaces.id,workspaces.created_by)` and `(profile_id,user_id)` to `(profiles.id,profiles.user_id)`. | Created by registration/profile provisioning and the guarded backfill path. | Association metadata is restricted to profiles whose user is immutable workspace `created_by`; it is not a shared-profile or resource-access grant. Do not reinterpret it as workspace ownership. |
+| Repository and revision | `core/models/repository.py::{Repository,RepositoryRevision}`. Repository has required `profile_id`; identity unique `(profile_id,provider,full_name)`. Revision has `(repository_id,profile_id)` composite FK and immutable commit SHA. | `api/routes/repository_workspace.py`; `repository_catalog.repositories/revisions`; creation by `github_ingestion` and `source_service.register_revision`. Access joins `Profile.user_id` to the active caller. | No workspace ID. Repository and revision access is personal/profile-scoped. |
+| Ingestion, source, and chunks | `IngestedSource.profile_id`, optional revision/path; composite revision/profile FK. `SourceChunk` binds source/profile and has unique chunk position. | `/repository-ingestions` in `api/routes/ingestion.py`; `github_ingestion` validates profile ownership; `source_service` checks owner and exact revision/source/chunk relationships. | No workspace ID. Canonical text is reachable only through owner-scoped paths. |
+| Retrieval indexes and vectors | `RetrievalIndex` carries profile, revision, ingestion, job, config and manifest identity. `ChunkEmbedding` composite FKs bind index, revision, profile, configuration, source, and chunk. | `/retrieval-indexes` in `api/routes/retrieval.py`; `retrieval_indexing.submit/status/process`; semantic SQL in `semantic_retrieval`; hybrid composition in `hybrid_retrieval`. | Index rows and vector search are profile/revision-scoped; no workspace filter exists. Vectors are persisted; keyword ranking itself is computed from canonical snapshots and does not persist a cache. |
+| Search, RAG, evidence | `Finding` and `Evidence` use composite review/profile, source/revision/profile, and review/revision/profile FKs. | Search APIs in `api/routes/search.py`; Q&A in `api/routes/questions.py` and `repository_qa`; `keyword_retrieval._scope/_snapshot`, semantic `generations/view/distances/search`, and hybrid `search` enforce active user/profile/repository/revision scope. Canonical source/evidence reads use `source_service`. | No workspace scope; model prompts are downstream of server-side retrieval. A model is never an authorization boundary. |
+| Deterministic reports and jobs | `Review` is both report record and durable queue row; it has `profile_id`, optional `revision_id`, `job_type`, status, attempts, lease, execution token, and result fields. Composite FKs bind revision/profile. | `/analyses`, `/reviews`, `/jobs`; `repository_analysis._owned_job/report`, `review_service.get_review/list_reviews`, and `job_queue.owned/cancel` scope through `Profile.user_id`. | One existing queue; no workspace/job owner context is persisted. Reports remain profile-owner-only. |
+| Durable investigation | `Investigation` links review, user owner, repository, revision and profile; FK to the same review/revision/profile tuple. Stores request, state, snapshot digest, events/results. | `/repositories/{repo}/revisions/{rev}/durable-investigations`; `durable_investigation.owned/status/process`. Revalidates user/profile ownership and snapshot digest. | No workspace ID. Saved replay events are per-investigation state, not a cross-tenant cache. |
+| Career inputs, assessments, roadmaps | `CareerInput` has owner and profile; `CareerAssessment.owner_id`, `input_id`, `profile_id`; `CareerRoadmap` links to assessment and source signature. Selections pin job/revision/profile with composite FKs. | `api/routes/career.py`, `career_matching.py`, `career_roadmap.py`; `career_input.owned`, `career_assessment.current`, and `career_roadmap.parent_scope` revalidate owner and canonical citation scope. | These records are personal career data. Sharing a repository snapshot must not share its owner's job description, assessment, budget, matches, or roadmap. |
+| Workers | `workers.run.execute` dispatches Review job types. `job_queue.Attempt` stores job/user/worker/token; `checkpoint` checks active user and `Profile.user_id`; each processor rechecks owner/resource/snapshot around external work and persistence. | Independent worker claims a leased row, fences writes by execution token and revalidates current state. | No workspace context; stored `user_id` is personal owner context, not a future workspace grant. |
+| MCP | `repolens_mcp.auth.principal` decodes the process token and calls `require_active_user`; `server.serve` revalidates before and after each tool. Tools are list repositories, list revisions, search source, read source excerpt. | `repolens_mcp/tools.py::execute` delegates to owner-scoped catalog and keyword retrieval. | Read-only and owner-scoped. No workspace context or mutation tool exists. |
+| Cache and derived artifacts | No general Redis/process-wide result cache was found. Durable investigation replay data is persisted in `investigations.state/final`, keyed by step-local event names and tied to a snapshot digest. Index/vector artifacts are persisted in `retrieval_indexes` and `chunk_embeddings`. | Every replay re-loads and validates the owner-scoped canonical snapshot before reconstructing excerpts. | Any future cache must include access scope and content/version identity; cache hits must never bypass live authorization. |
+
+Key constraint: most resource tables do not store a workspace ID. They are not
+tenant-safe merely because their parent profile has a `WorkspaceProfile`
+association. Current effective authorization is User → Profile → Repository /
+Review / Source, with composite FKs preserving profile and revision consistency.
+
+## 2. Recommended tenancy model
+
+Preserve two disjoint access paths:
+
+1. **Personal:** current `Profile.user_id` ownership remains the sole authority.
+   Personal resources are private by default and never become shared because a
+   profile is associated with a workspace or its user joins a workspace.
+2. **Workspace publication:** an explicit, auditable workspace publication points
+   to an existing repository and a finite set of immutable repository revisions.
+   It grants workspace members a scoped view of those revisions only. It does not
+   publish the owner's Profile, resume, other repositories, private career data,
+   or unselected/future revisions.
+
+For the first implementation, recommend **Option A: explicitly publish selected
+existing personal repository snapshots into a workspace**. Require affirmative
+consent by the Profile/Repository owner and acceptance by a workspace Owner (or
+another role only if approved). Treat the publication as a distinct workspace
+resource and keep the underlying personal resource owner-scoped. Do not mutate an
+existing Repository's scope in place and do not copy or re-parent its Profile.
+Selected revision pins avoid silently sharing future ingestion results; each new
+revision needs a new explicit publication action.
+
+| Option | Benefits | Risks / cost | Decision |
+|---|---|---|---|
+| A. Publish an existing personal repository snapshot | Reuses verified source bytes and canonical revision IDs; minimal backfill; personal ownership remains intact; explicit consent is auditable. | Every read/search/job must prove an active publication for the exact workspace, repository, and revision. Owner deletion/withdrawal and publication lifetime need policy. | Recommended first cut. |
+| B. Create a separate workspace-owned repository copy | Strong independent workspace lifecycle and no personal owner dependency. | Duplicates content, revisions, indexes and provenance; copying canonical evidence changes IDs; requires a new workspace ingestion/ownership model and significantly more schema. | Defer unless product requires workspace resources to outlive the source profile. |
+| C. Support A and B | Covers both collaboration and independent team repositories. | Two creation and deletion semantics, more parent-child scope combinations, larger test and migration surface. | Possible later, but do not bundle into first release. |
+
+This recommendation makes the workspace resource the **publication record**, not
+the Profile. Joining a second workspace creates no access until a distinct
+publication exists in that workspace. The underlying repository remains visible
+to its original owner through existing routes even if it is not published.
+
+### Lifecycle semantics to implement
+
+- Users may belong to multiple workspaces; every request selects one exact
+  workspace context and current membership is checked for that context.
+- Leaving, suspension, or removal revokes that user's workspace access on the
+  next authorization transaction; it does not delete personal data or grant
+  access through another workspace.
+- Suspending a workspace denies all workspace publication reads and jobs; it
+  does not revoke the source owner's personal access.
+- Revoking/unpublishing a repository immediately denies subsequent workspace
+  reads. It cancels pending workspace jobs, prevents running jobs from
+  publishing, and hides/de-authorizes workspace reports and citations derived
+  from it. It does not delete the owner's source snapshot or personal indexes.
+- Publication pins are immutable. Transfer between workspaces/scopes is not an
+  in-place ID or owner change: create a separately consented target publication
+  and revoke the old one in an audited transaction.
+- Workspace soft deletion revokes publications and jobs while preserving audit
+  history. Hard purge requires retention, legal-hold, and child-reference checks.
+- If a repository owner leaves the workspace, other current members retain only
+  the already approved published revisions; the former member loses membership
+  access. Owner revocation and workspace unpublishing are separate operations.
+  Account deletion, owner deactivation, and whether a published resource survives
+  them require an explicit retention decision.
+
+## 3. Proposed schema and migrations (not created)
+
+Current head is 017. Use additive, forward-first migrations; assign Alembic
+revision IDs during implementation after confirming the actual head.
+
+Proposed order is **two required future migrations**: (1) publication and exact
+revision-pin tables with integrity keys; (2) durable job authorization context
+and personal-only backfill. A third migration for RLS is optional and requires
+the separate database-role/pooling decision below. No migration is created in
+Phase 3.4A.
+
+### First migration: publication and revision-pin records
+
+Proposed `workspace_repository_publications` columns:
+
+| Column | Contract |
+|---|---|
+| `id` | UUID primary key. |
+| `workspace_id` | NOT NULL FK to `workspaces.id`; restrict hard delete. |
+| `repository_id`, `profile_id` | NOT NULL, FK `(repository_id,profile_id)` to `repositories`; retain owner provenance. |
+| `resource_owner_id` | NOT NULL, composite FK `(profile_id,resource_owner_id)` to `profiles(id,user_id)`. Must equal the current repository profile owner at publication. |
+| `published_by_user_id`, `approved_by_user_id` | NOT NULL FKs to users; identify affirmative owner publication and workspace approval. Require `published_by_user_id = resource_owner_id` with a CHECK. Check the approver's current Owner membership in the same transaction; a DB FK cannot prove current membership/role. |
+| `status` | `pending`, `active`, or `revoked`; CHECK and paired activation/revocation timestamps. No active authorization depends solely on this value: user, workspace and membership are re-read. |
+| `created_at`, `activated_at`, `revoked_at` | timezone-aware timestamps. Audit transitions in `workspace_audit_events`; preserve revoked rows. |
+
+Constraints: composite FK `(profile_id,resource_owner_id)` to
+`profiles(id,user_id)`; unique `(id,workspace_id,repository_id,profile_id,resource_owner_id)`
+for child FKs; `CHECK` for valid state/timestamp combinations; partial unique
+index on `(workspace_id,repository_id)` for active publication; indexes on
+`(workspace_id,status,created_at)`, `(repository_id,profile_id,status)`, and
+`(resource_owner_id,status)`. Do not put a mutable membership-status FK on a
+publication. Audit must capture actor, operation, affected IDs, exact revision
+SHA, consent and approval transitions without copying source content.
+
+Proposed `workspace_repository_revision_pins` columns:
+`publication_id`, `workspace_id`, `repository_id`, `profile_id`, `revision_id`,
+`commit_sha`, `created_at`. Primary key `(publication_id,revision_id)`; composite
+FK to the publication tuple above; composite FK
+`(revision_id,repository_id,profile_id)` to a new unique key on
+`repository_revisions(id,repository_id,profile_id)`; and unique
+`(workspace_id,repository_id,revision_id)`. Verify `commit_sha` equals the
+immutable revision SHA (prefer derive it from the FK join rather than duplicate;
+if stored for audit, enforce through trigger/service and test it). Index
+`(workspace_id,revision_id,repository_id)` for scope filtering. A revision cannot
+be pinned unless the exact parent repository/profile matches.
+
+No historical publications are backfilled. All existing repositories remain
+personal. Workspace/profile associations are not converted into publications.
+
+### Later job authorization context migration
+
+Before workspace indexing or report jobs, add one immutable `job_access_context`
+row per applicable durable job (or equivalent explicit columns/table), including
+`job_id`, `scope_kind` (`personal`/`workspace`), `submitted_by_user_id`,
+`workspace_id` nullable, `publication_id` nullable, `repository_id`,
+`revision_id`, and creation timestamp. CHECK exactly one scope. Composite FKs tie
+the row to the Review and, for workspace jobs, the pinned publication/revision.
+Never persist a role or reusable “authorized” boolean. Backfill existing jobs as
+personal using Profile ownership; validate every row before making the context
+required. Do not assign old jobs to a workspace.
+
+### Optional RLS migration
+
+Evaluate PostgreSQL Row-Level Security after service filtering is implemented,
+not as a substitute. RLS can help catch accidental missing predicates on
+publications, pins and workspace-scoped result rows. A custom session GUC alone
+is not protection against a compromised application role that can set it.
+Policies need transaction-local context set by trusted code, `FORCE ROW LEVEL
+SECURITY`, a non-owner application/worker role without `BYPASSRLS`, and a
+separate restricted migration/maintenance role. With async SQLAlchemy pooling,
+use transaction-local settings (`SET LOCAL`/`set_config(..., true)`) in every
+transaction and clear by commit/rollback; never use connection-persistent
+`SET`. Test connection reuse, rollback, worker execution and migrations. Review
+RLS performance against vector and source queries before activation.
+
+### Upgrade and downgrade safety
+
+Deploy expand → validate/backfill personal job contexts → deploy compatible code
+→ enable workspace paths only after the complete gate. Validate orphan counts,
+publication owner attribution, pin SHA/repository consistency, job context
+coverage, and absence of implicit grants. Downgrades are allowed only if the
+new tables contain no publications/jobs and all new columns can be safely
+reversed. Otherwise refuse downgrade; recover by forward repair or verified
+backup restoration, never by deleting publication/audit history to force rollback.
+
+## 4. Authorization architecture and RBAC integration
+
+`core/services/workspace_authorization.py` already has an immutable
+Owner/Administrator/Maintainer/Viewer matrix. Resource permissions
+(`REPOSITORY_READ`, `INDEX_REINDEX`, `RAG_SEARCH`, `CANONICAL_EVIDENCE_READ`,
+`REPORT_READ`, `REPORT_GENERATE`, `JOB_READ`, `JOB_MANAGE`, `MCP_READ`) are
+descriptive future policy and are explicitly rejected by
+`authorize_workspace_permission` today. Do not loosen that guard as a shortcut.
+MCP mutation stays denied for all roles.
+
+Add a separate resource resolver/service, not a route-only check. It should
+accept only authenticated principal, resource identity, explicit scope context,
+and an allowlisted resource permission. It must load current User activity,
+Workspace status, active Membership, active Publication, and exact pinned
+revision in the same request transaction. It returns a minimal immutable access
+context; caller-supplied role, workspace or owner claims are never authority.
+
+- **Workspace permission:** action on the workspace object (metadata, members,
+  configure, audit, transfer). Phase 3.3A/B applies.
+- **Resource permission:** action on one repository/revision/report/job inside
+  one active scope, evaluated against current RBAC plus the requested operation.
+- **Individual ownership:** existing `Profile.user_id` and service-level owner
+  predicates. This remains sufficient for personal scope and mandatory there.
+- **Publication consent:** distinct owner approval to expose selected repository
+  revisions plus workspace approval. It is not a role and cannot be inferred
+  from membership, profile association, repository discovery, or a previous
+  consent to send data to a model provider.
+
+For legacy requests without workspace context, retain the existing owner-only
+path. For requests with workspace context, require an exact active publication
+and permission; never fallback to personal ownership or another workspace when
+the requested workspace fails. Return non-enumerating 404s for absent/unavailable
+resources. Mutations lock Workspace → Memberships sorted by user ID → publication
+and resource rows in stable ID order; revalidate under the locks and commit state
+plus audit atomically. Reads must scope in SQL, not fetch broadly then filter in
+Python. Never cache a membership or permission decision.
+
+The reserved role matrix from Phase 3.3A remains policy intent, not current
+access:
+
+| Future action | Owner | Administrator | Maintainer | Viewer |
+|---|---:|---:|---:|---:|
+| Read published repository/revision | ✓ | ✓ | ✓ | ✓ |
+| Create/import publication | ✓ | ✓ | ✓ | — |
+| Revoke/delete publication | ✓ | ✓ | — | — |
+| Build/rebuild index | ✓ | ✓ | ✓ | — |
+| Search/RAG and canonical evidence read | ✓ | ✓ | ✓ | ✓ |
+| Read reports | ✓ | ✓ | ✓ | ✓ |
+| Generate reports | ✓ | ✓ | ✓ | — |
+| Read jobs | all | all | own | own |
+| Manage/cancel jobs | all | all | own | — |
+| MCP read | ✓ | ✓ | ✓ | ✓ |
+| MCP mutation | — | — | — | — |
+
+An affirmative check in this matrix never bypasses a publication, revision,
+resource ownership, consent, or canonical evidence check.
+
+## 5. Repository and retrieval isolation
+
+Every operation begins by resolving the requested personal or workspace access
+context. The database query then uses that context before selecting content:
+
+1. Repository list/detail joins publication → repository → profile → workspace
+   membership and filters by the exact requested workspace and active status.
+   Personal listing continues filtering `Profile.user_id = principal`.
+2. Revision/source/chunk reads additionally join the exact revision pin and
+   verify repository/profile/commit SHA equality. Guessed UUIDs do not bypass
+   the join.
+3. Index creation is allowed only for a pinned revision. Existing vector tables
+   use profile/revision/config keys; vector SQL must add the exact publication
+   scope predicate **before** distance ordering and LIMIT, never search globally
+   then filter results. Hybrid BM25 and vector candidate sets must share one
+   verified snapshot/access context before RRF.
+4. Canonical source, chunk, evidence and citation validation re-resolves current
+   access and verifies source ID, chunk ID, repository, revision, SHA, path, and
+   line text before response serialization. Model-produced citation IDs are
+   untrusted references, never authority.
+5. Workspace Q&A/investigation/report input assembly must be built only from
+   the authorized pinned revision set. Owner's unrelated profile documents,
+   private assessment snapshots, other workspace publications, and unpinned
+   revisions are excluded before model context construction.
+6. Stored report reads validate both the job's access context and every
+   supporting evidence reference. A revoked pin or membership makes later reads
+   inaccessible; old JSON result fields cannot retain a bypass.
+
+IDs are not tenant boundaries. Every join must include scope identity. Tests must
+mutate one foreign key at a time and verify the database rejects mismatched
+workspace/repository/profile/revision relationships. A workspace ID supplied in
+an API request is context selection only; it cannot create a grant.
+
+No cross-tenant cache may be introduced without review. If caches are later
+needed, keys must include scope kind/ID, workspace ID where applicable,
+publication ID/version, repository and revision SHA, snapshot digest, retrieval
+configuration/model identity, and relevant authorization epoch. Authorization
+must still be checked on every hit. Revocation invalidates scope-specific derived
+results. Existing persisted embeddings stay profile/revision/config-bound and
+must only be selected through the live scope join.
+
+## 6. Jobs, workers, and revocation
+
+Job authorization is checked at submission, claim, each resource read, before
+external/model dispatch, after the call, before result persistence/publication,
+and when a result is read. A stored submitter or workspace ID is descriptive
+context, not a capability. No role snapshot or reusable authorization token is
+persisted.
+
+Workers load the durable job context and resolve current user, membership,
+workspace, publication, revision, and permission at each checkpoint using the
+existing Review lease/execution-token fencing. Release database locks before
+network/model calls. Before dispatch and after return, revalidate the same
+publication/revision and current scope. If authorization changed during a call,
+discard output, publish no evidence/report, mark the job canceled or
+authorization-revoked, and make it unavailable through the old scope. Subsequent
+requests after membership/publication revocation are denied. Already delivered
+bytes and an in-flight response cannot be recalled; define revocation as taking
+effect for new authorization transactions and prevent later result publication.
+
+Cancellation uses existing durable cancellation semantics; workspace/member
+removal should request cancellation of matching pending/processing jobs in the
+same controlled lifecycle flow or through a transactional outbox if work spans
+large batches. Tests race membership/publication revoke with claim, provider
+dispatch boundary, checkpoint, persistence, and result retrieval. Current
+`workers/run.py`, `job_queue.Attempt`, and `job_queue.checkpoint` are
+profile-owner-only; they must not be changed to trust a stored workspace ID.
+
+## 7. MCP isolation
+
+Keep `repolens_mcp.auth.principal`'s active-user check and per-invocation
+revalidation. Introduce workspace context as an explicit tool argument only
+when a read tool needs it. Resolve current membership and the exact publication
+and revision pin through the same resource-access service as HTTP; do not create
+a separate MCP authorization policy. Apply source/query filters before returning
+content, revalidate before response serialization, and retain existing result
+size/path safety checks. Omitted workspace context preserves current personal
+owner-only behavior. Invalid/substituted workspace IDs return non-enumerating
+errors. No mutation tools, ingestion tools, or administrative tools are enabled.
+
+## 8. Threat model and required tests
+
+| Threat | Mitigation | Verification |
+|---|---|---|
+| Cross-workspace leakage / guessed IDs | Exact workspace-publication-revision joins in every query; non-enumerating 404. | Two workspaces share different pins; swap workspace/repository/revision/source/chunk/report/job IDs in API, service, vector and MCP calls. |
+| Horizontal privilege escalation / Administrator overreach | Current 3.3A/B allowlist plus separate resource permissions; no role from request data. | Every role × resource permission matrix, self/other workspace substitutions, admin delete/create limits. |
+| Stale token or revoked membership | Re-read User and Membership each request and at job checkpoints; no auth cache. | Reuse same JWT after demotion, suspension, removal, deactivation; read and mutation fail after committed state change. |
+| Personal resource implicitly shared | No historical backfill of publications; profile association is not a grant. | Upgrade populated DB; assert zero publication rows and unchanged owner-only API outcomes. |
+| Inconsistent joins / revision confusion | Composite FKs include publication, repository, profile and revision; immutable SHA validation. | Direct insert mismatch tests for each tuple and repository/revision SHA. |
+| Unscoped vector search / RRF contamination | Scope SQL filters before vector distance/limit; both hybrid legs share snapshot. | Seed near-identical vectors across users/workspaces and assert excluded neighbors never enter candidates or fused results. |
+| Cache contamination / stale derived output | Scope-aware keys; live auth on cache hit; invalidate on revoke. | Same query/data IDs in two workspaces; revoke between cache fill and hit. |
+| Citation/report leakage | Resolve canonical sources under access context; verify revision SHA, path, line quote and scope on read. | Forge report references, reuse foreign source/chunk IDs, revoke pin after report creation. |
+| Worker race / stale authorization | Durable scope context contains no privilege; checkpoints before/after provider and publication; fencing retained. | Race revoke with claim, external dispatch, persistence and result read; no post-revocation result becomes visible. |
+| Membership removal vs transfer/publication mutation race | Established workspace-first lock order; lock memberships/publications in sorted stable order; atomic audit. | PostgreSQL concurrency tests with independent sessions and bounded timeouts. |
+| Legacy missing association / partial migration | No implicit grants; preflight counts and transactional expand/backfill; forward repair for ambiguous rows. | Empty/populated upgrade, injected failure/rollback, orphan query, idempotence, downgrade refusal on active data. |
+| Privileged SQL or RLS bypass | Least-privilege DB roles; RLS only defense-in-depth; separate owner/migrator role. | Verify app/worker roles lack table ownership/BYPASSRLS; test RLS across reused pooled connections. |
+
+## 9. Migration and compatibility plan
+
+- Preserve `Profile.user_id`, existing profile IDs, repository/revision/source
+  IDs, canonical evidence, and owner-only route contracts. No existing private
+  record is published during migration.
+- Use additive nullable/new tables first. Validate all historical rows before
+  any `NOT NULL` or uniqueness change; do not infer tenant from workspace creator
+  unless a verified relation exists.
+- Backfill only personal scope if a later schema requires it; derive from the
+  profile owner and assert one consistent owner chain. Never backfill workspace
+  publications. Existing jobs get personal context only.
+- Gate all new workspace parameters behind authorization code that fails closed.
+  Old route signatures continue to execute the personal-owner path.
+- Downgrade publication/job schema only when the new scope tables are empty and
+  no report/job depends on them; otherwise refuse. Recovery is forward repair or
+  verified backup restore.
+- Any policy that reassigns/retains resources on account deletion or moves a
+  resource across owners is an explicit operator/product decision, not a
+  migration default.
+
+## 10. Implementation milestones
+
+| Milestone | Objective / likely files | Migration and tests | Shared access enabled? / rollback |
+|---|---|---|---|
+| 3.4A Architecture (this record) | Inventory, scope model, policies, threat/test plan. | None. Static review and link checks. | No. Documentation-only commit. |
+| 3.4B Scope schema | Publication/revision-pin models in `core/models/workspace.py` or a dedicated resource-scope model; Alembic; audit projection. | First additive migration after 017. PostgreSQL clean/populated upgrade, no implicit shares, composite FKs, revoke/audit, downgrade guards. | No. Empty-layer downgrade only. |
+| 3.4C Resource authorization core | New `core/services/resource_authorization.py`; adapt `workspace_authorization` only after separate review; typed personal/workspace access context. | Unit + PostgreSQL matrix, stale state, ID substitution; no route behavior yet. | No. Keep future permissions fail-closed. |
+| 3.4D Catalog and canonical source reads | `repository_catalog.py`, `source_service.py`, `github_ingestion.py`, `repository_workspace.py`, `ingestion.py`, dedicated publication routes/schemas. | API/service tests for owner consent, workspace approval, exact pinned revisions, no profile exposure, revocation. | No until D and later gates pass together; feature disabled by default. |
+| 3.4E Index and retrieval isolation | `retrieval_indexing.py`, `keyword_retrieval.py`, `semantic_retrieval.py`, `hybrid_retrieval.py`, schemas/routes; add only proven indexes/FKs. | Cross-workspace vector/BM25/RRF fixtures, citation integrity, configuration and scope identity, no unfiltered candidate. | Not until all retrieval tests pass and operator enables approved gate. |
+| 3.4F Jobs, reports, investigations | `Review` job context model, `job_queue.py`, `workers/run.py`, `repository_analysis.py`, `durable_investigation.py`, `repository_qa.py`, career policy boundaries. | Second migration for durable job context if needed; revoke/timeout/provider-boundary/persistence races; career personal data stays private. | No until job/result revocation tests pass. Existing personal path remains. |
+| 3.4G MCP read isolation | `repolens_mcp/auth.py`, `server.py`, `tools.py`. | Tool discovery/invocation, same resolver, guessed IDs, revocation during invocation, response serialization. | Read-only workspace tools only after approval; mutation stays disabled. |
+| 3.4H staged activation | Feature-flag/config and operations docs; no broad refactor. | Full backend + frontend + PostgreSQL migration suite, RLS/pool tests if adopted, audit and rollback drill. | Yes, only after explicit approval and all acceptance checks; disabling flag restores deny-by-default. |
+
+Keep schema, retrieval, workers, and MCP in separate reviewable PRs. Do not
+enable workspace access in the schema or authorization-core PR.
+
+## 11. Acceptance strategy
+
+For each resource class, test both the HTTP route and direct service entry point
+for personal owner, same-workspace member, different-workspace member, pending,
+suspended, removed, inactive user, guessed ID, missing association and revoked
+publication. Verify no workspace role can read the owner's Profile, resume,
+other repositories, career input/assessment, or another workspace's source.
+Database tests must assert each composite FK and unique constraint using actual
+PostgreSQL 16 + pgvector, not only SQLite. Concurrency tests use independent
+connections and time-bounded operations. Add worker/MCP tests at their respective
+milestones. Run the existing owner-only suite unchanged at every stage and the
+CI full backend suite before any access activation.
+
+## 12. Decisions required before implementation
+
+1. Approve or reject the recommended revision-pinned publication model. Must the
+   first release also support independently workspace-owned imports (Option B)?
+2. Require both source-owner consent and workspace Owner acceptance, or choose a
+   different dual-control policy? Which workspace role may approve/unpublish?
+3. Does publication survive owner membership removal, account deactivation, or
+   account deletion? Who can revoke it, and what data-retention period applies?
+4. On unpublish, should completed workspace reports be immediately hidden,
+   retained as historical snapshots, or deleted? Recommendation: hide from the
+   workspace and preserve only according to a separately approved retention rule.
+5. Who pays for/re-authorizes indexing and hosted Gemini calls? The current J2
+   consent and owner/aggregate budget must not be borrowed for shared data.
+   Decide whose explicit consent covers third-party processing of a published
+   repository and derived evidence.
+6. Confirm the future role matrix and job visibility/cancellation semantics,
+   especially what active Owners/Administrators may inspect after the submitting
+   Maintainer or Viewer is removed.
+7. Approve whether RLS is required defense-in-depth. If yes, approve separate
+   application, worker, and migration roles and operational connection-pool
+   controls.
+8. Define workspace deletion, legal hold, data export, and hard-purge policy
+   before implementing destructive lifecycle paths.
+
+Until these decisions and the later implementation gates are approved and
+verified, workspace membership continues to grant workspace administration
+only. Personal repository, retrieval, evidence, report, job, worker, and MCP
+authorization remains owner-only.
