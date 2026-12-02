@@ -132,7 +132,10 @@ async def test_workspace_http_scope(client, actors):
     proposed = await client.post(path + "/propose", json={"role": "viewer"}, headers=auth[owner])
     assert proposed.json()["status"] == "pending"
     pending = await client.get("/workspaces", headers=auth[target])
-    assert pending.json()[0]["membership"]["status"] == "pending"
+    target_workspace = next(
+        entry for entry in pending.json() if entry["workspace"]["id"] == created.json()["id"]
+    )
+    assert target_workspace["membership"]["status"] == "pending"
     assert (await client.post(path + "/accept", headers=auth[owner])).status_code == 404
     assert (await client.post(path + "/accept", headers=auth[target])).json()["status"] == "active"
     assert (await client.get(base + "/members", headers=auth[target])).status_code == 404

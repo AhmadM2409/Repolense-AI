@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select, update
 
 from core.config import settings
-from core.models import Profile, SourceChunk, User
+from core.models import SourceChunk, User
 from core.services import repository_qa
 from rag.generator import hosted
 from tests.integration import test_grounding_prototype as prior
@@ -80,11 +80,9 @@ async def test_gemini_inflight_owner_source_active_revalidation(
         await asyncio.wait_for(gemini.entered.wait(), 10)
         async with database() as db:
             if fault == "owner":
-                await db.execute(
-                    update(Profile)
-                    .where(Profile.id == actors["profiles"][0].id)
-                    .values(user_id=actors["users"][1].id)
-                )
+                from tests.database_probes import transfer_profile_owner
+
+                await transfer_profile_owner(db, actors["profiles"][0].id, actors["users"][1].id)
             elif fault == "inactive":
                 await db.execute(
                     update(User).where(User.id == actors["users"][0].id).values(is_active=False)

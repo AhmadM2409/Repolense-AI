@@ -573,16 +573,27 @@ async def test_existing_six_attempt_assessment_survives_migration_012_unchanged(
 
     async def historical_frozen(db):
         row = (
-            await db.execute(
-                text(
-                    "SELECT calls, matches, requirements, snapshot, status, signature "
-                    "FROM career_assessments WHERE id=:id"
-                ),
-                {"id": identity},
+            (
+                await db.execute(
+                    text(
+                        "SELECT calls, matches, requirements, snapshot, status, signature "
+                        "FROM career_assessments WHERE id=:id"
+                    ),
+                    {"id": identity},
+                )
             )
-        ).mappings().one()
+            .mappings()
+            .one()
+        )
         return json.dumps(
-            [row["calls"], row["matches"], row["requirements"], row["snapshot"], row["status"], row["signature"]],
+            [
+                row["calls"],
+                row["matches"],
+                row["requirements"],
+                row["snapshot"],
+                row["status"],
+                row["signature"],
+            ],
             sort_keys=True,
         )
 
@@ -590,6 +601,11 @@ async def test_existing_six_attempt_assessment_survives_migration_012_unchanged(
         before = await db.get(CareerAssessment, identity)
         assert len(before.calls) == 6
         snapshot = frozen(before)
+    async with database() as db:
+        from tests.database_probes import clear_workspace_layer_for_legacy_downgrade
+
+        await clear_workspace_layer_for_legacy_downgrade(db)
+        await db.commit()
     await _alembic(database, "downgrade", "011")
     async with database() as db:
         assert await db.scalar(text("SELECT version_num FROM alembic_version")) == "011"

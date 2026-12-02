@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import select, update
 
-from core.models import Profile, SourceChunk, User
+from core.models import SourceChunk, User
 from core.services import repository_qa as service
 from rag.generator.local_provider import GenerationError, GenerationResult
 from tests.embedding_fixtures import ingested
@@ -187,11 +187,9 @@ async def test_reauthorization_across_generation_no_held_http_locks(
         await asyncio.wait_for(entered.wait(), 10)
         async with database() as db:
             if fault == "owner":
-                await db.execute(
-                    update(Profile)
-                    .where(Profile.id == actors["profiles"][0].id)
-                    .values(user_id=actors["users"][1].id)
-                )
+                from tests.database_probes import transfer_profile_owner
+
+                await transfer_profile_owner(db, actors["profiles"][0].id, actors["users"][1].id)
             elif fault == "inactive":
                 await db.execute(
                     update(User).where(User.id == actors["users"][0].id).values(is_active=False)
@@ -266,11 +264,9 @@ async def test_revocation_during_independent_support_check(
     try:
         await asyncio.wait_for(entered.wait(), 10)
         async with database() as db:
-            await db.execute(
-                update(Profile)
-                .where(Profile.id == actors["profiles"][0].id)
-                .values(user_id=actors["users"][1].id)
-            )
+            from tests.database_probes import transfer_profile_owner
+
+            await transfer_profile_owner(db, actors["profiles"][0].id, actors["users"][1].id)
             await asyncio.wait_for(db.commit(), 5)
     finally:
         release.set()

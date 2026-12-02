@@ -702,3 +702,22 @@ still omit default workspace and workspace-profile provisioning; this does not
 change current owner-only authorization but is required Phase 3.2D work. See the
 [hardening report](phase-03/11-WORKSPACE-SECURITY-HARDENING.md). No RBAC,
 cross-user repository access, or retrieval isolation was enabled.
+
+## Original Multi-Tenant RAG 3.2D registration and profile compatibility — 2026-12-02
+
+**Implemented and locally verified on the feature branch.** Registration now persists
+the User, active default personal workspace, active Owner membership, and
+transactional audit event together. Profile creation persists its WorkspaceProfile
+association in the same transaction while preserving the existing API contract and
+individual-owner authorization. A gated dry-run option was added to the existing
+historical repair CLI; no automatic repair or new migration was added (schema remains
+at 017).
+
+The full backend suite passed in isolated PostgreSQL 16 + pgvector / Python 3.13:
+**1,821 passed, 0 failed, 1 skipped, 1 deselected**; the deselection is the live
+local Nomic retrieval test. Ruff correctness and format checks passed for all 29
+changed Python files; `git diff --check` passed. No hosted inference or GitHub calls
+were made. Historical users from the migration-015/Phase-3.2D gap require explicit
+operator dry-run review and, if approved, the gated audited repair procedure. Stored
+workspace roles still grant no shared resource access; RBAC and retrieval isolation
+remain deferred. See the [Phase 3.2D report](phase-03/12-REGISTRATION-PROFILE-COMPATIBILITY.md).

@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import update
 
 from core.config import settings
-from core.models import Profile, SourceChunk, User
+from core.models import SourceChunk, User
 from core.security import create_access_token
 from tests.embedding_fixtures import ingested
 from tests.integration.test_semantic_retrieval import counts
@@ -138,11 +138,9 @@ async def test_real_protocol_tools_security_and_changes(database, actors, tmp_pa
             assert result.is_error
             assert token not in str(result) and "SECRET_OWNER" not in str(result)
         async with database() as db:
-            await db.execute(
-                update(Profile)
-                .where(Profile.id == actors["profiles"][0].id)
-                .values(user_id=actors["users"][1].id)
-            )
+            from tests.database_probes import transfer_profile_owner
+
+            await transfer_profile_owner(db, actors["profiles"][0].id, actors["users"][1].id)
             await db.commit()
         assert (await call("search_source", {**scope, "query": "guard"})).is_error
         async with database() as db:

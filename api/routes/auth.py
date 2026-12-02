@@ -4,13 +4,14 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.schemas.user import Token, UserCreate
 from core.database import get_db
 from core.models.user import User
 from core.security import create_access_token, hash_password, verify_password
+from core.services.workspace_lifecycle import create_default_personal
 
 log = structlog.get_logger()
 
@@ -45,6 +46,8 @@ async def register(
             is_active=True,
         )
         db.add(new_user)
+        await db.flush()
+        await create_default_personal(db, str(new_user.id))
         await db.commit()
         await db.refresh(new_user)
 
@@ -84,7 +87,11 @@ async def login(
         result = await db.execute(select(User).where(User.email == form_data.username))
         user = result.scalar_one_or_none()
 
-        if not user or not form_data.password or not verify_password(form_data.password, user.hashed_password):
+        if (
+            not user
+            or not form_data.password
+            or not verify_password(form_data.password, user.hashed_password)
+        ):
             log.warning("login_failed_invalid_credentials", email=form_data.username)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,

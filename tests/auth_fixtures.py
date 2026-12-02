@@ -1,21 +1,26 @@
 """Isolated real databases; no mocked authentication or SQL sessions."""
 
-from uuid import uuid4
 import os
 from contextlib import asynccontextmanager
-from sqlalchemy.engine import make_url
-from sqlalchemy import text
-from sqlalchemy.pool import NullPool
+from uuid import uuid4
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import event
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from sqlalchemy.pool import StaticPool
-
-from core.models import Profile, Review, User
-from alembic import command
 from alembic.config import Config
+from sqlalchemy import event, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool, StaticPool
+
+from alembic import command
+from core.models import (
+    Profile,
+    Review,
+    User,
+    Workspace,
+    WorkspaceMembership,
+    WorkspaceProfile,
+)
 from core.security import hash_password
 
 PASSWORD = "ValidPassword123!"
@@ -87,9 +92,37 @@ async def actors(database, password_hash):
         ]
         db.add_all(users)
         await db.flush()
+        workspaces = [
+            Workspace(
+                name="Personal workspace",
+                created_by=user.id,
+                is_default=True,
+                status="active",
+            )
+            for user in users
+        ]
+        db.add_all(workspaces)
+        await db.flush()
+        db.add_all(
+            WorkspaceMembership(
+                workspace_id=workspace.id,
+                user_id=user.id,
+                role="owner",
+                status="active",
+            )
+            for user, workspace in zip(users, workspaces, strict=True)
+        )
         profiles = [Profile(id=str(uuid4()), user_id=user.id) for user in users]
         db.add_all(profiles)
         await db.flush()
+        db.add_all(
+            WorkspaceProfile(
+                workspace_id=workspace.id,
+                profile_id=profile.id,
+                user_id=user.id,
+            )
+            for user, workspace, profile in zip(users, workspaces, profiles, strict=True)
+        )
         reviews = [
             Review(id=str(uuid4()), profile_id=profile.id, status="pending") for profile in profiles
         ]

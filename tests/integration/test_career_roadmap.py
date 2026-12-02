@@ -236,11 +236,9 @@ async def test_cancellation_fences_inflight_result(client, database, actors, ass
 async def test_ownership_transfer_during_inference(client, database, actors, assessed, road_model):
     async def transfer():
         async with database() as db:
-            await db.execute(
-                update(Profile)
-                .where(Profile.id == actors["profiles"][0].id)
-                .values(user_id=actors["users"][1].id)
-            )
+            from tests.database_probes import transfer_profile_owner
+
+            await transfer_profile_owner(db, actors["profiles"][0].id, actors["users"][1].id)
             await db.commit()
 
     road_model.hook = transfer
@@ -468,6 +466,9 @@ async def test_used_roadmap_downgrade_and_provenance_guard(client, database, act
             await db.commit()
         await db.rollback()
         connection = await db.connection()
+        from tests.database_probes import clear_workspace_layer_for_legacy_downgrade
+
+        await clear_workspace_layer_for_legacy_downgrade(db)
 
         def downgrade(conn):
             config = Config("alembic.ini")

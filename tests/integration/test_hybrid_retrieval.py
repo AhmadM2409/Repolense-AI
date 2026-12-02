@@ -11,7 +11,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.exc import DBAPIError
 
 from core.config import settings
-from core.models import IngestedSource, Profile, Review, SourceChunk, User
+from core.models import IngestedSource, Review, SourceChunk, User
 from core.models.retrieval import ChunkEmbedding, RetrievalIndex
 from core.services import hybrid_retrieval, keyword_retrieval, retrieval_indexing
 from ingestion.embeddings.approved import EmbeddingError
@@ -201,11 +201,9 @@ async def test_changes_between_branches_fail_closed_without_held_http_locks(
                     update(User).where(User.id == actors["users"][0].id).values(is_active=False)
                 )
             elif fault == "owner":
-                await db.execute(
-                    update(Profile)
-                    .where(Profile.id == actors["profiles"][0].id)
-                    .values(user_id=actors["users"][1].id)
-                )
+                from tests.database_probes import transfer_profile_owner
+
+                await transfer_profile_owner(db, actors["profiles"][0].id, actors["users"][1].id)
             elif fault == "index":
                 await db.execute(
                     update(RetrievalIndex)

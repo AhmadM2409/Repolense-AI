@@ -501,6 +501,11 @@ async def test_downgrade_refuses_unrepresentable_cancelled_history(database, act
     ident = await ingestion(database, actors)
     async with database() as db:
         await queue.cancel(db, ident, actors["users"][0].id)
+    async with database() as db:
+        from tests.database_probes import clear_workspace_layer_for_legacy_downgrade
+
+        await clear_workspace_layer_for_legacy_downgrade(db)
+        await db.commit()
     with pytest.raises(RuntimeError, match="no cancelled jobs"):
         async with database.kw["bind"].begin() as connection:
 
