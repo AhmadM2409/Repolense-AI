@@ -76,7 +76,7 @@ async def test_competing_transfers(database):
     )
     assert sum(isinstance(result, WorkspaceMembership) for result in results) == 1
     assert any(
-        isinstance(result, HTTPException) and result.status_code == 404 for result in results
+        isinstance(result, HTTPException) and result.status_code in {403, 404} for result in results
     )
     async with database() as db:
         persisted = await db.get(Workspace, workspace)
@@ -138,6 +138,6 @@ async def test_workspace_http_scope(client, actors):
     assert target_workspace["membership"]["status"] == "pending"
     assert (await client.post(path + "/accept", headers=auth[owner])).status_code == 404
     assert (await client.post(path + "/accept", headers=auth[target])).json()["status"] == "active"
-    assert (await client.get(base + "/members", headers=auth[target])).status_code == 404
+    assert (await client.get(base + "/members", headers=auth[target])).status_code == 403
     profile_id = actors["profiles"][0].id
     assert (await client.get(f"/profiles/{profile_id}", headers=auth[target])).status_code == 404

@@ -724,7 +724,7 @@ remain deferred. See the [Phase 3.2D report](phase-03/12-REGISTRATION-PROFILE-CO
 
 ## Original Multi-Tenant RAG 3.3A — RBAC permission core — 2026-12-02
 
-**Implemented locally on `codex/phase-3-3a-rbac-permission-core`; not pushed.**
+**Merged into `main` at `87bb1b369a130ec5ebf27232d2232dfcc925de9a`; post-merge CI passed.**
 Added a centralized permission enum and immutable Owner/Administrator/Maintainer/
 Viewer matrix, with current-database checks for active user, workspace, and
 membership state. Known future repository, indexing, retrieval, report, job, and
@@ -736,3 +736,37 @@ owner-only regression tests passed**. Ruff and formatting passed. The broader
 backend suite was stopped at 7% due to local-runner slowness and is not claimed as
 passing. See
 [Phase 3.3A implementation record](phase-03/14-RBAC-PERMISSION-CORE.md).
+
+## Original Multi-Tenant RAG 3.3B — Workspace RBAC APIs — 2026-12-02
+
+**Implemented locally on `codex/phase-3-3b-workspace-rbac-apis`; not pushed.**
+Workspace administration routes now use the Phase 3.3A current-database
+authorization service for metadata visibility, member listing, audit access,
+membership mutations, name configuration, and Owner-only workspace suspension
+and transfer. Administrator management is limited to non-self Maintainers and
+Viewers; Owners alone may propose Administrator membership or transfer ownership.
+Pending targets receive a limited consent projection, and active Owners receive a
+minimal suspended-workspace recovery projection. Audit responses expose only
+allowlisted event/actor/target/role/status fields. Workspace rename accepts only a
+name. Existing profile/repository/retrieval/job/worker/MCP ownership checks are
+unchanged, and workspace roles do not grant cross-user resource access. No
+migration was required.
+
+Focused PostgreSQL 16 + pgvector verification passed: **189 passed** across the
+workspace permission matrix, workspace lifecycle and transfer, new RBAC API,
+authentication/authorization, and repository owner-scope regressions. After the
+full-suite run, a final visibility restriction hid suspended workspaces from
+pending targets; the complete focused selection was rerun against that final code
+and passed (189 tests). The CI-style full backend suite completed against the
+preceding code snapshot in the isolated Linux environment: **1,944 passed,
+3 failed, 1 skipped, 1 deselected** (11m36s). The deselection was the documented
+live Nomic retrieval evaluation. The three failures are confined to existing
+Phase 3.2 drift/rollback checks: two unit tests pass a freshly generated report
+instead of the approved baseline, so strict baseline binding rejects it; the
+offline workflow's fresh rerun has a different report identity and fails the
+exact restored-report identity check. These tests and evaluator files were not
+changed by Phase 3.3B. The final visibility change is covered by the focused test
+`test_pending_target_cannot_enumerate_suspended_workspace`. Ruff and Ruff format
+checks pass for changed Python files;
+`git diff --check` passes. See the
+[Phase 3.3B implementation record](phase-03/15-WORKSPACE-RBAC-APIS.md).

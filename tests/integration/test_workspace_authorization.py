@@ -58,8 +58,26 @@ async def test_every_role_and_permission_through_database(database):
     async with database() as db:
         for user_id, role in zip(users, WorkspaceRole, strict=True):
             for permission in WorkspacePermission:
+                if (
+                    permission is WorkspacePermission.SUSPENDED_METADATA_READ
+                    and role is WorkspaceRole.OWNER
+                ):
+                    await db.execute(
+                        update(Workspace)
+                        .where(Workspace.id == workspace)
+                        .values(status="suspended")
+                    )
+                    result = await authorize_workspace_permission(
+                        db, user_id, workspace, permission
+                    )
+                    assert result.role is role
+                    await db.execute(
+                        update(Workspace).where(Workspace.id == workspace).values(status="active")
+                    )
+                    continue
                 allowed = (
                     permission not in FUTURE_RESOURCE_PERMISSIONS
+                    and permission is not WorkspacePermission.SUSPENDED_METADATA_READ
                     and permission in ROLE_PERMISSIONS[role]
                 )
                 if allowed:
