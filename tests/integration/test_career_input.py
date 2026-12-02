@@ -154,7 +154,7 @@ async def test_sequential_existing_worker_pins_and_gets_do_not_schedule(
             )
             == 2
         )
-        assert await db.scalar(text("SELECT version_num FROM alembic_version")) == "014"
+        assert await db.scalar(text("SELECT version_num FROM alembic_version")) == "015"
 
 
 async def test_failed_partial_and_inactive(client, database, actors, discovery):

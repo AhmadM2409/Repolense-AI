@@ -1,6 +1,6 @@
 # RepoLens AI implementation status
 
-Updated: 2026-11-28. Latest checkpoint: real live acceptance remains PARTIAL; chronological entries retain historical results.
+Updated: 2026-12-01. Latest checkpoint: real live acceptance remains PARTIAL; chronological entries retain historical results.
 
 | Phase | Status | Evidence |
 |---|---|---|
@@ -649,3 +649,22 @@ under the approved policy, drift returns structured blocked results for malforme
 evidence, and rollback failures emit sanitized JSON with exit code 2. These are
 deterministic offline guarantees only—not cryptographic proof of external
 execution, production model monitoring, or automatic production rollback.
+
+## Original Multi-Tenant RAG Roadmap 3.2B workspace persistence — 2026-12-01
+
+**PARTIAL — targeted PostgreSQL verification passed; not yet committed.** Additive
+Alembic migration 015 and workspace/profile/membership models preserve owner-only
+authorization. Backfill creates active Owner memberships for active users and
+suspended defaults for inactive users; composite workspace/profile foreign keys
+enforce creator and profile-owner attribution without coupling associations to
+mutable membership state. Downgrade accepts only an empty workspace layer and
+refuses populated databases it cannot prove safe to reverse. In an isolated Docker
+PostgreSQL 16.14 + pgvector environment and Python 3.12.16 container, the focused
+workspace, migration, PostgreSQL migration, and owner-authorization selection passed:
+65 passed, 0 failed, 0 skipped. The minimal asyncio smoke test passed. Ruff passed
+with the existing `SIM117` finding excluded; formatting and `git diff --check` passed.
+The full backend suite was not run. The implementation remains uncommitted pending
+final review.
+See [Phase 3.2B report](phase-03/08-WORKSPACE-PERSISTENCE.md). 3.2C owner-lifecycle
+concurrency safeguards, 3.3 RBAC enforcement, and 3.4 tenant isolation remain
+unimplemented.

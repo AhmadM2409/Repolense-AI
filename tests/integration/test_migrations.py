@@ -97,7 +97,7 @@ async def test_upgrade_retains_existing_data_and_matches_models(existing):
                 assert conn.scalar(text("SELECT sections FROM reviews")) == []
                 assert conn.scalar(text("SELECT count(*) FROM ingested_sources")) == 1
                 assert conn.scalar(text("SELECT count(*) FROM findings")) == 0
-            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "014"
+            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "015"
             conn.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
             assert (
                 compare_metadata(
@@ -112,12 +112,16 @@ async def test_upgrade_retains_existing_data_and_matches_models(existing):
                 }
                 assert actual == expected
             command.upgrade(cfg, "head")
-            command.downgrade(cfg, "002")
-            assert "repositories" not in inspect(conn).get_table_names()
             if existing:
+                with pytest.raises(RuntimeError, match="safe downgrade cannot be proven"):
+                    command.downgrade(cfg, "002")
+                assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "015"
                 assert (
                     conn.scalar(text("SELECT resume_text FROM profiles")) == "actual uploaded text"
                 )
+            else:
+                command.downgrade(cfg, "002")
+                assert "repositories" not in inspect(conn).get_table_names()
             command.upgrade(cfg, "head")
             assert (
                 compare_metadata(
@@ -142,6 +146,14 @@ def test_postgresql_offline_migration_ddl():
     assert sql.index("ADD CONSTRAINT uq_review_scope") < sql.index("CREATE TABLE findings")
     assert "CREATE EXTENSION IF NOT EXISTS vector" in sql
     assert "CREATE CONSTRAINT TRIGGER retrieval_ready" in sql
+    assert "CREATE TABLE workspaces" in sql
+    assert "CREATE TABLE workspace_memberships" in sql
+    assert "CREATE TABLE workspace_profiles" in sql
+    assert "fk_workspace_profile_creator" in sql
+    assert "fk_workspace_profile_profile_owner" in sql
+    assert "uq_workspace_profile_one_workspace" in sql
+    assert "fk_workspace_profile_owner_membership" not in sql
+    assert "uq_workspace_single_owner" not in sql
 
 
 @pytest.mark.asyncio

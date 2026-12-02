@@ -12,6 +12,7 @@ from core.database import Base
 
 if TYPE_CHECKING:
     from core.models.profile import Profile
+    from core.models.workspace import WorkspaceMembership
 
 
 class User(Base):
@@ -30,14 +31,22 @@ class User(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow
     )
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
 
     # Relationships
     profiles: Mapped[list["Profile"]] = relationship(
         "Profile", back_populates="user", cascade="all, delete-orphan"
     )
+    workspace_memberships: Mapped[list["WorkspaceMembership"]] = relationship(
+        "WorkspaceMembership", back_populates="user", cascade="all, delete-orphan"
+    )
 
-    __table_args__ = (Index("ix_users_email_active", "email", "is_active"), UniqueConstraint("email", name="uq_users_email"))
+    __table_args__ = (
+        Index("ix_users_email_active", "email", "is_active"),
+        UniqueConstraint("email", name="uq_users_email"),
+    )
 
     def __repr__(self) -> str:
         return f"<User(id={self.id}, email={self.email})>"

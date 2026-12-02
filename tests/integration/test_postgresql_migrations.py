@@ -1,17 +1,19 @@
 """Live PostgreSQL migration gates. Opt in with a dedicated verification database."""
 
 import os
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 from uuid import uuid4
+
 import pytest
-from sqlalchemy import MetaData, text, inspect
-from sqlalchemy.exc import DBAPIError
-from alembic import command
-from alembic.config import Config
 from alembic.autogenerate import compare_metadata
+from alembic.config import Config
 from alembic.migration import MigrationContext
-from tests.auth_fixtures import isolated_engine
+from sqlalchemy import MetaData, inspect, text
+from sqlalchemy.exc import DBAPIError
+
+from alembic import command
 from core.models import Base
+from tests.auth_fixtures import isolated_engine
 
 pytestmark = [
     pytest.mark.integration,
@@ -101,7 +103,7 @@ async def test_live_postgresql_clean_and_existing_upgrade(existing):
                     )
                     assert conn.scalar(text("SELECT count(*) FROM ingested_sources")) == 1
                     assert conn.scalar(text("SELECT count(*) FROM findings")) == 0
-                assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "014"
+                assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "015"
                 diffs = compare_metadata(
                     MigrationContext.configure(
                         conn, opts={"compare_type": True, "compare_server_default": True}
@@ -121,13 +123,17 @@ async def test_live_postgresql_clean_and_existing_upgrade(existing):
                     assert expected == actual
                 command.check(config)
                 command.upgrade(config, "head")
-                command.downgrade(config, "002")
-                assert "evidence_spans" not in inspect(conn).get_table_names()
                 if existing:
+                    with pytest.raises(RuntimeError, match="safe downgrade cannot be proven"):
+                        command.downgrade(config, "002")
+                    assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "015"
                     assert (
                         conn.scalar(text("SELECT resume_text FROM profiles")) == "Real fixture text"
                     )
                     assert conn.scalar(text("SELECT sections FROM reviews")) == []
+                else:
+                    command.downgrade(config, "002")
+                    assert "evidence_spans" not in inspect(conn).get_table_names()
                 command.upgrade(config, "head")
                 assert (
                     compare_metadata(
