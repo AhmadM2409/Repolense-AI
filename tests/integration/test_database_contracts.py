@@ -33,6 +33,13 @@ async def setup_document(db, actors, index=0):
         id=uuid4(), profile_id=pid, repository_id=repository.id, commit_sha="a" * 40
     )
     await service.register_revision(db, uid, repository, revision)
+    review = Review(
+        id=str(uuid4()),
+        profile_id=pid,
+        revision_id=str(revision.id),
+    )
+    db.add(review)
+    await db.flush()
     body = "first line\nsecond line\nthird line\n"
     document = SourceDocument(
         id=uuid4(),
@@ -56,9 +63,6 @@ async def setup_document(db, actors, index=0):
         )
     ]
     await service.persist_document(db, uid, document, chunks)
-    review = await db.get(Review, actors["reviews"][index].id)
-    review.revision_id = str(revision.id)
-    await db.commit()
     span = EvidenceSpan(
         source_id=document.id,
         repository_id=repository.id,
@@ -117,9 +121,14 @@ async def test_invalid_evidence_rolls_back(database, actors, mutation):
             )
             db.add(other)
             await db.commit()
-            review = await db.get(Review, str(finding.review_id))
-            review.revision_id = other.id
+            review = Review(
+                id=str(uuid4()),
+                profile_id=str(doc.profile_id),
+                revision_id=str(other.id),
+            )
+            db.add(review)
             await db.commit()
+            data["review_id"] = review.id
         with pytest.raises(ValueError):
             await service.persist_finding(db, uid, FindingContract.model_validate(data))
         assert await db.scalar(select(func.count()).select_from(Finding)) == 0
@@ -342,7 +351,8 @@ async def test_revision_bound_review_creation_is_owner_scoped(database, actors):
     async with database() as db:
         uid, repo, rev, doc, chunks, finding = await setup_document(db, actors)
         from tests.analysis_fixtures import verified_ingestion
-        source=await verified_ingestion(db,doc.profile_id,uid)
+
+        source = await verified_ingestion(db, doc.profile_id, uid)
         review = await create_review(db, doc.profile_id, uid, source.revision_id)
         assert review.revision_id == source.revision_id
         with pytest.raises(HTTPException) as denied:
@@ -366,27 +376,32 @@ async def test_job_upload_source_is_real_json_and_remote_placeholder_is_not_pers
         sources = (await db.scalars(select(IngestedSource))).all()
         assert sources == []  # Unsupported legacy work cannot manufacture new source records.
         result = await db.get(Review, actors["reviews"][0].id)
-        assert result.status == "failed" and result.sections is None and result.overall_score is None
+        assert (
+            result.status == "failed" and result.sections is None and result.overall_score is None
+        )
         assert await db.scalar(select(func.count()).select_from(Evidence)) == 0
 
-async def test_same_revision_path_cannot_hold_conflicting_sources(database,actors):
-    async with database() as db:
-        uid,repo,rev,doc,chunks,finding=await setup_document(db,actors)
-        duplicate=doc.model_copy(update={"id":uuid4()})
-        with pytest.raises(IntegrityError):
-            await service.persist_document(db,uid,duplicate,[])
-        assert await db.scalar(select(func.count()).select_from(IngestedSource))==1
-        assert await db.get(IngestedSource,str(duplicate.id)) is None
 
-async def test_request_session_exception_rolls_back_real_writes(database,actors,monkeypatch):
+async def test_same_revision_path_cannot_hold_conflicting_sources(database, actors):
+    async with database() as db:
+        uid, repo, rev, doc, chunks, finding = await setup_document(db, actors)
+        duplicate = doc.model_copy(update={"id": uuid4()})
+        with pytest.raises(IntegrityError):
+            await service.persist_document(db, uid, duplicate, [])
+        assert await db.scalar(select(func.count()).select_from(IngestedSource)) == 1
+        assert await db.get(IngestedSource, str(duplicate.id)) is None
+
+
+async def test_request_session_exception_rolls_back_real_writes(database, actors, monkeypatch):
     from core import database as module
-    monkeypatch.setattr(module,"AsyncSessionLocal",database)
-    generator=module.get_db()
-    session=await anext(generator)
-    ident=str(uuid4())
-    session.add(IngestedSource(id=ident,profile_id=actors["profiles"][0].id,source_type="resume"))
+
+    monkeypatch.setattr(module, "AsyncSessionLocal", database)
+    generator = module.get_db()
+    session = await anext(generator)
+    ident = str(uuid4())
+    session.add(IngestedSource(id=ident, profile_id=actors["profiles"][0].id, source_type="resume"))
     await session.flush()
-    with pytest.raises(RuntimeError,match="fixture"):
+    with pytest.raises(RuntimeError, match="fixture"):
         await generator.athrow(RuntimeError("fixture"))
     async with database() as db:
-        assert await db.get(IngestedSource,ident) is None
+        assert await db.get(IngestedSource, ident) is None

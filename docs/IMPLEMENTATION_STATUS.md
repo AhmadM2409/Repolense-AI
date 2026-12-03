@@ -1,6 +1,6 @@
 # RepoLens AI implementation status
 
-Updated: 2026-12-01. Latest checkpoint: real live acceptance remains PARTIAL; chronological entries retain historical results.
+Updated: 2026-12-03. Latest checkpoint: Phase 3.4H local security integration passed; Phase 2.9 remains PARTIAL and shared-resource activation remains disabled. Chronological entries retain historical results.
 
 | Phase | Status | Evidence |
 |---|---|---|
@@ -1078,3 +1078,30 @@ verification containers/database were used; existing services, databases,
 volumes, Kubernetes resources, and evaluation data were untouched. See the
 [Phase 3.4G implementation record](phase-03/23-MCP-RESOURCE-ISOLATION.md).
 Phase 3.4H staged activation remains deferred and requires separate approval.
+
+## Original Multi-Tenant RAG 3.4H — final security integration and verification — 2026-12-03
+
+**Locally verified; shared-resource access remains disabled.** The final
+CI-equivalent backend run used Python 3.13.18 and disposable PostgreSQL 16 with
+pgvector 0.8.2. The exact CI command completed with **2,133 passed, 0 failed,
+1 skipped, 1 deselected**, and 16,811 warnings in 959.11 seconds. The live
+local-Nomic retrieval-quality test remains deselected exactly as in CI; no
+inference or live GitHub request was made.
+
+The first full run exposed 19 database-contract fixture failures: tests mutated
+`Review.revision_id` after creation, contrary to migration 019's durable job
+revision-scope invariant. The fixture now creates revision-bound reviews and
+uses a separate review for the alternate-revision negative case. No production
+code or database constraint was relaxed. The final affected module passed 32
+tests. Migration modules passed **11 tests** covering clean/populated upgrades,
+018/019 behavior, safe downgrade guards, and startup checks. Ruff correctness,
+Black for the changed module, Python compilation, dependency check, Alembic
+single-head/offline SQL checks, and `git diff --check` passed.
+
+The attack matrix, migration inventory, concurrency/revocation findings, test
+evidence, activation boundary, and limitations are recorded in the [Phase
+3.4H security verification report](phase-03/24-PHASE-3-4-SECURITY-VERIFICATION.md).
+Public workspace content reads, shared retrieval/generation/budgets, workspace
+worker execution, and workspace MCP content access remain disabled. Phase 3.4H
+is ready for final PR review after the local verification commit; hosted CI
+remains required before merge. This is not activation approval.
