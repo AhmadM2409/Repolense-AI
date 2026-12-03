@@ -21,6 +21,12 @@ Design and implementation records: [architecture](17-MULTI-TENANT-RESOURCE-ISOLA
 [jobs/workers/reports](22-TENANT-JOBS-WORKERS-REPORTS.md), and
 [MCP isolation](23-MCP-RESOURCE-ISOLATION.md).
 
+Relative links across the Phase 3.4 architecture and implementation records
+17–24 resolve. One older unrelated link in `docs/IMPLEMENTATION_STATUS.md`
+points to the absent `docs/phase-01/02-AUTH-AND-AUTHORIZATION.md`. Its
+historical status summary is retained; the missing legacy report was not
+recreated as part of this milestone.
+
 - Migration 018 adds explicit workspace repository publications, immutable
   revision pins, and composite repository/profile/revision constraints.
 - Migration 019 adds immutable personal/workspace scope to durable jobs, safely
