@@ -954,3 +954,45 @@ No existing database, Docker volume, Kubernetes resource, or production data
 was modified. Phase 3.4E retrieval/index isolation, 3.4F jobs/reports/workers,
 3.4G MCP enforcement, and 3.4H staged activation remain deferred. Phase 3.4D
 must not be treated as activation approval.
+
+## Original Multi-Tenant RAG 3.4E — tenant-scoped retrieval and citation isolation — 2026-12-02
+
+**Implemented locally; not activated.** Added an internal typed retrieval
+service for one approved workspace publication and its exact immutable pinned
+revision set. Personal retrieval delegates to the existing owner-only services.
+Workspace keyword/BM25, pgvector, and hybrid/RRF operate only on verified
+publication snapshots. Canonical evidence references are reauthorized and
+resolved through the Phase 3.4D source reader. There is no new migration; the
+implementation reuses revision/pin schema from migration 018.
+
+See the [Phase 3.4E implementation record](phase-03/21-TENANT-RETRIEVAL-ISOLATION.md).
+
+The public Phase 3.4C resource resolver still denies workspace scopes. No
+retrieval route, workspace RAG/chat, report, worker, persisted search result,
+shared inference budget, or MCP content read was added. Existing personal
+routes and user/profile/repository ownership checks remain unchanged. Search
+rechecks live workspace, membership, publication, consent/approval, resource
+owner, pins, and source/index signatures before returning results. Result and
+authorization caches were not introduced; existing vectors remain
+owner/profile/repository/revision/configuration-bound.
+
+Verification on Python 3.13.18 with disposable PostgreSQL 16 + pgvector and
+deterministic embedding doubles:
+
+- New Phase 3.4E unit and PostgreSQL integration selection, including final
+  personal-context and partial-hybrid assertions: **23 passed**.
+- Combined retrieval, evidence, Phase 3.4C/D, Phase 3.3 RBAC, authentication,
+  MCP, and personal owner-only regression selection: **431 passed**. The
+  selection included real pgvector SQL, multiple pinned revisions, a foreign
+  ready index, and authorization changes during search.
+- Ruff, Black formatting, Python compilation, and `git diff --check`: **passed**.
+- The complete CI-equivalent backend suite was not run and remains required
+  before the final Phase 3.4 PR.
+
+The GitHub ingestion fixture used mocked HTTP transport. The semantic tests used
+a deterministic local provider; no Gemini, Qwen, Nomic, hosted embedding, or
+live GitHub request occurred. Only the named disposable Phase 3.4E Docker test
+containers and verification database were used. No existing database, Docker
+volume, Kubernetes resource, or production data was modified. Phase 3.4F
+job/report/worker integration, 3.4G MCP enforcement, and 3.4H public activation
+remain deferred.
