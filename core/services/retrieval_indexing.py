@@ -110,6 +110,7 @@ async def submit(db, user_id, ingestion_id, configuration="default"):
                 .where(
                     Review.id == str(ingestion_id),
                     Profile.user_id == str(user_id),
+                    Review.scope_kind == "personal",
                     Review.job_type == "github_ingestion",
                 )
             )
@@ -154,6 +155,8 @@ async def submit(db, user_id, ingestion_id, configuration="default"):
             id=str(uuid4()),
             profile_id=job.profile_id,
             revision_id=job.revision_id,
+            submitted_by_user_id=str(user_id),
+            personal_owner_user_id=str(user_id),
             job_type="retrieval_index",
             requested_repository=name,
             status="pending",
@@ -260,7 +263,9 @@ async def sync_job_state(db, job):
 
 
 async def _locked(db, attempt, index_id):
-    job = await queue.owned(db, attempt.job_id, attempt.user_id, lock=True)
+    from core.services.job_authorization import authorize_attempt
+
+    job = await authorize_attempt(db, attempt)
     queue.assert_attempt(job, attempt)
     index, _, _ = await owned(db, index_id, attempt.user_id, lock=True)
     if (
@@ -305,6 +310,9 @@ async def process(db, job_id, user_id, *, attempt=None):
 
         async def reserve():
             async with attempt.factory() as reservation:
+                from core.services.job_authorization import authorize_attempt
+
+                await authorize_attempt(reservation, attempt)
                 _, generation = await _locked(reservation, attempt, index_id)
                 if approved_config(config.provider).fingerprint != config.fingerprint:
                     raise EmbeddingError("configuration_changed")

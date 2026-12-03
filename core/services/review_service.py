@@ -21,6 +21,7 @@ async def create_review(db, profile_id: UUID, user_id: UUID, revision_id: UUID |
         select(Review)
         .where(
             Review.profile_id == profile.id,
+            Review.scope_kind == "personal",
             Review.job_type == "github_ingestion",
             Review.status == "complete",
             Review.revision_id == str(revision_id),
@@ -39,8 +40,15 @@ async def get_review(db, review_id, user_id):
     user = await require_active_user(db, user_id)
     return await db.scalar(
         select(Review)
-        .join(Profile)
-        .where(Review.id == str(review_id), Profile.user_id == user.id, Review.job_type == "review")
+        .join(Profile, Profile.id == Review.profile_id)
+        .where(
+            Review.id == str(review_id),
+            Profile.user_id == user.id,
+            Review.scope_kind == "personal",
+            Review.submitted_by_user_id == user.id,
+            Review.personal_owner_user_id == user.id,
+            Review.job_type == "review",
+        )
     )
 
 
@@ -48,10 +56,13 @@ async def list_reviews(db, user_id, page=1, page_size=20, supported_only=False):
     user = await require_active_user(db, user_id)
     conditions = (
         Profile.user_id == user.id,
+        Review.scope_kind == "personal",
+        Review.submitted_by_user_id == user.id,
+        Review.personal_owner_user_id == user.id,
         Review.job_type == "review",
         or_(Review.status != "complete", Review.report_kind == "evidence"),
     )
-    query = select(Review).join(Profile).where(*conditions)
+    query = select(Review).join(Profile, Profile.id == Review.profile_id).where(*conditions)
     if supported_only:
         query = query.where(Review.analysis_result.is_not(None))
     total = await db.scalar(select(func.count()).select_from(query.subquery()))

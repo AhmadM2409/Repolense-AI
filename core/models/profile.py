@@ -45,7 +45,10 @@ class Profile(Base):
         "IngestedSource", back_populates="profile", cascade="all, delete-orphan"
     )
     reviews: Mapped[list["Review"]] = relationship(
-        "Review", back_populates="profile", cascade="all, delete-orphan"
+        "Review",
+        back_populates="profile",
+        cascade="all, delete-orphan",
+        foreign_keys="Review.profile_id",
     )
     workspace_association: Mapped["WorkspaceProfile | None"] = relationship(
         "WorkspaceProfile",

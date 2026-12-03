@@ -129,6 +129,7 @@ async def prepare(db, uid, identity):
                 select(Review)
                 .where(
                     Review.profile_id == record.profile_id,
+                    Review.scope_kind == "personal",
                     Review.job_type == "github_ingestion",
                     Review.requested_repository == entry.full_name,
                     Review.status.in_(["pending", "processing", "complete"]),
@@ -198,15 +199,22 @@ async def detail(db, uid, identity):
     overall = (
         "input_created"
         if not states
-        else "selection_saved"
-        if not record.started_at
-        else "ready"
-        if all(s == "ready" for s in states)
-        else "preparing"
-        if any(s in {"pending", "processing", "not_started", "awaiting_pin"} for s in states)
-        else "partial"
-        if "ready" in states
-        else "failed"
+        else (
+            "selection_saved"
+            if not record.started_at
+            else (
+                "ready"
+                if all(s == "ready" for s in states)
+                else (
+                    "preparing"
+                    if any(
+                        s in {"pending", "processing", "not_started", "awaiting_pin"}
+                        for s in states
+                    )
+                    else "partial" if "ready" in states else "failed"
+                )
+            )
+        )
     )
     return dict(
         id=record.id,

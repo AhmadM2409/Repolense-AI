@@ -76,6 +76,7 @@ async def history(
                     .join(Review, Review.id == Investigation.id)
                     .where(
                         Investigation.owner_id == uid,
+                        Review.scope_kind == "personal",
                         Investigation.repository_id == repo,
                         Investigation.revision_id == rev,
                     )

@@ -28,6 +28,8 @@ __all__ = [
     "Workspace",
     "WorkspaceMembership",
     "WorkspaceProfile",
+    "WorkspaceRepositoryPublication",
+    "WorkspaceRepositoryRevisionPin",
 ]
 
 from core.models.career import CareerInput, CareerSelection
@@ -38,3 +40,7 @@ from core.models.investigation import Investigation
 from core.models.repository import Repository, RepositoryRevision
 from core.models.retrieval import ChunkEmbedding, RetrievalIndex
 from core.models.workspace import Workspace, WorkspaceMembership, WorkspaceProfile
+from core.models.workspace_repository_publication import (
+    WorkspaceRepositoryPublication,
+    WorkspaceRepositoryRevisionPin,
+)

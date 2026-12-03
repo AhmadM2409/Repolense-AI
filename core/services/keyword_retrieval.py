@@ -65,6 +65,11 @@ class Snapshot:
     sha: str
     digest: str
     chunks: tuple[tuple[TextChunk, str], ...]
+    source_count: int = 0
+    chunk_count: int = 0
+    source_bytes: int = 0
+    chunk_bytes: int = 0
+    metadata_bytes: int = 0
 
 
 def _conflict():
@@ -139,6 +144,7 @@ async def _snapshot(db, user_id, repository_id, revision_id, limits):
         .where(
             Profile.user_id == user_id,
             Profile.id == scope["profile_id"],
+            Review.scope_kind == "personal",
             Review.revision_id == revision_id,
             Review.job_type == "github_ingestion",
             Review.status == "complete",
@@ -365,6 +371,11 @@ async def _snapshot(db, user_id, repository_id, revision_id, limits):
         scope["commit_sha"],
         hashlib.sha256(fingerprint.encode()).hexdigest(),
         tuple(sorted(output, key=lambda item: str(item[0].id))),
+        len(ids),
+        len(chunk_ids),
+        body_size,
+        chunk_bytes,
+        proof_row.size + metadata_size,
     )
 
 

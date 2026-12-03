@@ -64,6 +64,8 @@ async def submit(db, uid, repo, rev, request):
         id=identity,
         profile_id=scope.profile_id,
         revision_id=str(rev),
+        submitted_by_user_id=str(uid),
+        personal_owner_user_id=str(uid),
         job_type="investigation",
         status="pending",
         requested_repository=str(repo),
@@ -148,10 +150,9 @@ class Journal:
 
     async def mutate(self, update):
         async with self.attempt.factory() as db:
-            job = await db.scalar(
-                select(Review).where(Review.id == self.attempt.job_id).with_for_update()
-            )
-            queue.assert_attempt(job, self.attempt)
+            from core.services.job_authorization import authorize_attempt
+
+            job = await authorize_attempt(db, self.attempt)
             record = await db.get(Investigation, job.id, populate_existing=True)
             if record is None or record.owner_id != self.attempt.user_id or record.outcome:
                 raise queue.LostAttemptError()
@@ -274,9 +275,11 @@ class DurableProvider:
             if reserved:
                 await self.finish(
                     identity,
-                    "outcome_unknown"
-                    if exc.code in {"transport_or_timeout", "timeout"}
-                    else "failed_known",
+                    (
+                        "outcome_unknown"
+                        if exc.code in {"transport_or_timeout", "timeout"}
+                        else "failed_known"
+                    ),
                 )
             raise
         if not reserved:
@@ -334,19 +337,20 @@ def planner_factory(journal, deadline):
 async def process(db, job_id, uid, *, attempt, make_planner=planner_factory):
     if not settings.durable_investigation_enabled:
         raise HTTPException(409, "Durable investigations disabled")
-    record = await db.get(Investigation, job_id)
-    if record is None or record.owner_id != uid:
-        raise HTTPException(403, "Investigation authority revoked")
-    request = InvestigationRequest.model_validate(record.request)
-    state = validate_state(record.state)
-    repo, rev, digest = record.repository_id, record.revision_id, record.snapshot_digest
-    deadline_at = queue.aware(record.deadline_at)
-    # These scalar fields survive rollback/ORM expiry.
-    await db.rollback()
-    journal = Journal(attempt)
-    journal.digest = digest
     outcome, final = None, None
     try:
+        await attempt.checkpoint("loading_investigation")
+        record = await db.get(Investigation, job_id)
+        if record is None or record.owner_id != uid:
+            raise HTTPException(403, "Investigation authority revoked")
+        request = InvestigationRequest.model_validate(record.request)
+        state = validate_state(record.state)
+        repo, rev, digest = record.repository_id, record.revision_id, record.snapshot_digest
+        deadline_at = queue.aware(record.deadline_at)
+        # These scalar fields survive rollback/ORM expiry.
+        await db.rollback()
+        journal = Journal(attempt)
+        journal.digest = digest
         snapshot = await retrieval._snapshot(
             db, uid, repo, rev, retrieval.SearchLimits.configured()
         )
@@ -361,6 +365,7 @@ async def process(db, job_id, uid, *, attempt, make_planner=planner_factory):
         if any(a["phase"] not in state.events for a in state.attempts):
             outcome = "unknown_provider_outcome"
         else:
+            await attempt.checkpoint("before_provider_dispatch")
             async with asyncio.timeout(remaining):
                 deadline = asyncio.get_running_loop().time() + remaining
                 planner = make_planner(journal, deadline)
@@ -379,14 +384,66 @@ async def process(db, job_id, uid, *, attempt, make_planner=planner_factory):
             raise
         outcome = "scope_changed"
     await db.rollback()
+
+    async def fail_revoked_scope():
+        """Persist a fenced, non-retryable failure without reauthorizing revoked work."""
+        attempt.stopped.set()
+        job = await db.scalar(
+            select(Review)
+            .where(Review.id == job_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if (
+            job is None
+            or job.status != "processing"
+            or job.execution_token != attempt.token
+            or job.worker_id != attempt.worker_id
+            or not job.lease_expires_at
+            or queue.aware(job.lease_expires_at) <= queue.now()
+        ):
+            raise queue.LostAttemptError()
+        record = await db.get(Investigation, job_id, populate_existing=True)
+        if record is not None:
+            record.outcome = "cancelled" if job.cancel_requested_at else "scope_changed"
+            record.final = None
+            record.updated_at = queue.now()
+        queue.schedule_failure(job, "authorization", False, queue.MESSAGES["authorization"])
+        await queue.sync_index(db, job)
+        await db.commit()
+        queue.event("cancelled" if job.status == "cancelled" else "failed", job)
+
+    if outcome == "scope_changed":
+        await fail_revoked_scope()
+        return
+
     # Finalization and cancellation serialize on the existing fenced queue row.
     if final is not None:
-        snapshot = await retrieval._snapshot(
-            db, uid, repo, rev, retrieval.SearchLimits.configured()
-        )
-        if snapshot.digest != digest:
+        try:
+            snapshot = await retrieval._snapshot(
+                db, uid, repo, rev, retrieval.SearchLimits.configured()
+            )
+        except HTTPException as exc:
+            if exc.status_code not in {401, 403, 404, 409}:
+                raise
             outcome, final = "scope_changed", None
-    job = await db.scalar(select(Review).where(Review.id == job_id).with_for_update())
+        else:
+            if snapshot.digest != digest:
+                outcome, final = "scope_changed", None
+    if outcome == "scope_changed":
+        await db.rollback()
+        await fail_revoked_scope()
+        return
+    from core.services.job_authorization import authorize_attempt
+
+    try:
+        job = await authorize_attempt(db, attempt)
+    except HTTPException as exc:
+        if exc.status_code not in {401, 403, 404, 409}:
+            raise
+        await db.rollback()
+        await fail_revoked_scope()
+        return
     try:
         queue.assert_attempt(job, attempt)
     except queue.CancellationRequestedError:

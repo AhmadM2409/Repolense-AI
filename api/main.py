@@ -7,20 +7,21 @@ from fastapi.responses import JSONResponse
 from api.middleware.request_id import RequestIDMiddleware
 from api.routes import (
     analysis,
+    auth,
     career,
     career_matching,
     career_roadmap,
-    auth,
     health,
     ingestion,
     investigations,
-    repository_workspace,
     jobs,
     profiles,
     questions,
+    repository_workspace,
     retrieval,
     reviews,
     search,
+    workspace_publications,
     workspaces,
 )
 from core.database import init_db
@@ -46,7 +47,6 @@ def custom_openapi():
         description="Verified GitHub ingestion and deterministic source analysis",
         routes=app.routes,
     )
-
 
     app.openapi_schema = openapi_schema
     return app.openapi_schema
@@ -105,6 +105,7 @@ app.include_router(questions.router)
 app.include_router(investigations.router)
 app.include_router(repository_workspace.router)
 app.include_router(workspaces.router)
+app.include_router(workspace_publications.router)
 
 
 # Startup event

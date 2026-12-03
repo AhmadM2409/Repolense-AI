@@ -1,6 +1,6 @@
 # RepoLens AI implementation status
 
-Updated: 2026-12-01. Latest checkpoint: real live acceptance remains PARTIAL; chronological entries retain historical results.
+Updated: 2026-12-03. Latest checkpoint: Phase 3.4H local security integration passed; Phase 2.9 remains PARTIAL and shared-resource activation remains disabled. Chronological entries retain historical results.
 
 | Phase | Status | Evidence |
 |---|---|---|
@@ -792,3 +792,316 @@ Nomic retrieval quality test. Ruff correctness, Black formatting, and
 inference or external service requests were made. Phase 3.4 tenant-scoped
 resource/retrieval authorization remains unimplemented and required before
 workspace roles can grant shared repository or evidence access.
+
+## Original Multi-Tenant RAG 3.4A — resource isolation architecture — 2026-12-02
+
+**Complete as a design milestone.** Main includes Phase 3.3C at
+`530691c620033fe99959e24f5f02534c97857c35`. The architecture selects explicit,
+revision-pinned publication of existing personal repositories; it does not
+backfill or implicitly share historical resources. Current resource access
+remains User → Profile owner-scoped. Workspace membership/profile association
+does not grant repository, revision, index, retrieval, report, job, worker, or MCP
+access. See the
+[Phase 3.4A architecture record](phase-03/17-MULTI-TENANT-RESOURCE-ISOLATION-ARCHITECTURE.md)
+for the inventory, threat model, approved policies, and milestone gates.
+
+## Original Multi-Tenant RAG 3.4B — publication schema — 2026-12-02
+
+**Implemented locally; shared access remains disabled.** Additive Alembic revision
+018 adds `workspace_repository_publications` and
+`workspace_repository_revision_pins`, plus a composite revision unique key. It
+adds no publication rows or workspace resource permissions. Composite FKs bind
+workspace/repository/profile/owner and exact revision identity; a partial unique
+index prevents conflicting pending/active publications. PostgreSQL triggers make
+pins immutable and serialize pin creation with parent publication state, rejecting
+new pins after revocation. Consent and approval are stored as explicit lifecycle
+fields; schema constraints do not substitute for future current-state
+authorization or transactional audit operations.
+
+On disposable Python 3.13 / PostgreSQL 16 + pgvector, the focused schema and
+migration selection passed **26 tests**. It covered clean and populated migration
+chains, unchanged personal data, composite-FK mismatches, uniqueness including
+concurrent inserts, lifecycle checks, pin immutability/revocation, and safe versus
+refused downgrade. The broader owner-only/workspace regression selection reported
+**99 passed, 2 timed out** under sustained disposable-PostgreSQL test load; both
+specific tests passed when rerun alone (**2 passed**; call phases 0.84s and 0.27s).
+Ruff, `git diff --check`, isolated Black formatting, and offline Alembic DDL
+validation passed. The full backend suite was attempted but stopped near 25% after
+prolonged runtime without a final summary, so it is not verified and remains
+required before the final Phase 3.4 pull request. No existing database,
+Kubernetes resource, or production data was changed.
+
+Phase 3.4C resource authorization core is implemented locally, with shared
+access still denied. Phase 3.4D publication lifecycle and internal canonical
+reads are now implemented locally; retrieval isolation, durable job/worker
+revocation, MCP enforcement, and staged activation remain for 3.4E–3.4H.
+Personal owner-only authorization remains authoritative.
+See [Phase 3.4B schema record](phase-03/18-RESOURCE-PUBLICATION-SCHEMA.md).
+
+## Original Multi-Tenant RAG 3.4C — resource authorization core — 2026-12-02
+
+**Implemented locally; shared access remains disabled.** Added typed personal and
+workspace-publication scope inputs plus a centralized resolver in
+`core/services/resource_authorization.py`. Personal checks query current active
+user and exact User → Profile → Repository ownership, with optional pinned
+revision identity. Internal workspace candidate validation checks active user,
+workspace and membership, current role, resource-owner activity, publication
+consent/approval state, and exact repository/profile/revision/pin relationships.
+It returns only a candidate context. The externally callable resolver returns a
+uniform 404 for workspace scope; no API, retrieval, report, worker, MCP, or legacy
+owner-only route was connected or widened. Report generation and job-scoped
+actions fail closed; MCP mutation is not allowlisted.
+
+Candidate validation checks recorded approval fields and schema actor references,
+but cannot retrospectively prove the approver's Owner role at approval time.
+Migration 018 defines these fields as provenance, not authorization. Phase 3.4D
+now enforces active Owner approval inside its audited lifecycle transaction;
+internal canonical reads require matching consent, approval, and pin audit
+provenance. Older or directly-created publication rows without those events fail
+closed. The public workspace resolver continues to deny workspace scope.
+
+Verification on Python 3.13 / disposable PostgreSQL 16 + pgvector: resource
+policy unit tests **58 passed**; new resolver unit plus PostgreSQL tests **74
+passed** (58 unit, 16 integration). The combined authorization, schema, existing
+owner-only resource, retrieval, report, worker, and MCP selection reported
+**125 passed and one fixture teardown connection timeout**; the specific
+removed-membership case then passed alone (**1 passed in 1.71s**). The earlier
+Phase 3.4B administrator and concurrent last-Owner timeout cases also passed
+alone (**2 passed in 3.87s total**), with no lock-wait stack and slow checkpoint
+I/O evidence recorded in the
+[Phase 3.4C implementation report](phase-03/19-RESOURCE-AUTHORIZATION-CORE.md).
+Ruff, compilation, Black, and diff checks passed; the CI-equivalent full backend
+suite remains incomplete and mandatory before final Phase 3.4 PR review.
+
+The approved architecture limits Maintainer/Viewer job visibility to their own
+jobs, while the current Phase 3.3 role matrix has only broad `JOB_READ`/`JOB_MANAGE`
+bits. Phase 3.4C does not alter that matrix and refuses job operations without a
+job-scoped identity. Owner approval is required before any future policy change;
+3.4F must enforce submitter ownership with durable job context.
+
+## Original Multi-Tenant RAG 3.4D — publication lifecycle and canonical reads — 2026-12-02
+
+**Implemented locally; workspace content access remains disabled.** Added
+metadata-only publication lifecycle endpoints and a service-only canonical
+source resolver. No migration was needed; the implementation reuses migration
+018's publication and immutable revision-pin schema.
+
+See the [Phase 3.4D implementation record](phase-03/20-RESOURCE-PUBLICATION-LIFECYCLE.md).
+
+The resource owner explicitly requests publication of one repository and 1–100
+selected revisions. The request records consent, each revision pin, and audit
+events in the same transaction. An active Owner of the destination workspace
+separately approves the pending request. Approval rechecks current Owner role,
+workspace and membership state, active resource owner, current profile/repository
+ownership, consent, exact pin scope, and revision identity. Consent and approval
+remain separate calls even when one person performs both.
+
+Routes in `api/routes/workspace_publications.py`:
+
+- `POST /workspaces/{workspace_id}/publications` — resource-owner consent and
+  fixed revision selection.
+- `GET /workspaces/{workspace_id}/publications/pending` — paginated, minimal
+  approval metadata for active workspace Owners.
+- `POST /workspaces/{workspace_id}/publications/{publication_id}/approve` —
+  active Owner approval.
+- `POST /workspaces/{workspace_id}/publications/{publication_id}/revoke` —
+  revocation by the current repository owner or an active workspace Owner.
+
+Responses contain publication metadata only. There is no public source-content
+route, catalog integration, retrieval/indexing path, worker, report, or MCP
+integration. The Phase 3.4C public resolver still denies workspace-scoped
+resources. Existing personal repository routes retain their owner-only checks.
+
+The internal `read_canonical_source` service resolves exactly one source from the
+requested workspace, active publication, current repository owner, exact pinned
+revision, and source/profile/revision relationship. It requires current active
+requester membership and current active resource-owner membership/account,
+plus matching consent, approval, and pin audit provenance. Revocation, owner
+departure/deactivation, workspace suspension, membership removal, guessed IDs,
+or unpinned revisions fail closed. If the resource owner leaves, the publication
+and pins remain for history but authorize no new canonical reads.
+
+Mutations lock the workspace first and membership rows in sorted user-ID order.
+Approval locks all involved user rows in sorted ID order before validating the
+repository/profile/revision/pin state. Read-only user checks use shared locks.
+The cross-workspace concurrency regression ensures overlapping repository owner
+locks complete without a shared-to-exclusive lock-upgrade cycle. Workspace row
+locking serializes same-workspace request, approval, revocation, membership, and
+suspension operations. State changes and audit events commit atomically; failed
+pin or audit persistence rolls the transaction back. Revocation retains pins and
+is idempotent; it cannot reactivate a publication.
+
+The existing workspace audit endpoint exposes only its allowlisted event
+projection and does not return arbitrary `details` JSON. Direct database writes
+remain an operational trust boundary; application publication changes must use
+the lifecycle service.
+
+Verification on Python 3.13.18 and a disposable PostgreSQL 16 + pgvector
+container, database `repolens_verify_34d_20261202`:
+
+- Focused Phase 3.4D, Phase 3.4B schema/publication, Phase 3.4C authorization,
+  Phase 3.3 workspace RBAC/lifecycle, and personal repository route selection:
+  **253 passed**.
+- Clean and populated PostgreSQL migration gates through Alembic revision 018:
+  **3 passed**.
+- Ruff, Black, Python compilation, and `git diff --check`: **passed**.
+- The complete backend suite was not run and remains required before the final
+  Phase 3.4 PR. Existing deprecation warnings were emitted; no test failed or
+  was skipped in the focused selections.
+
+No Gemini, Qwen, Nomic, GitHub, or other inference/ingestion requests were made.
+No existing database, Docker volume, Kubernetes resource, or production data
+was modified. Phase 3.4E retrieval/index isolation, 3.4F jobs/reports/workers,
+3.4G MCP enforcement, and 3.4H staged activation remain deferred. Phase 3.4D
+must not be treated as activation approval.
+
+## Original Multi-Tenant RAG 3.4E — tenant-scoped retrieval and citation isolation — 2026-12-02
+
+**Implemented locally; not activated.** Added an internal typed retrieval
+service for one approved workspace publication and its exact immutable pinned
+revision set. Personal retrieval delegates to the existing owner-only services.
+Workspace keyword/BM25, pgvector, and hybrid/RRF operate only on verified
+publication snapshots. Canonical evidence references are reauthorized and
+resolved through the Phase 3.4D source reader. There is no new migration; the
+implementation reuses revision/pin schema from migration 018.
+
+See the [Phase 3.4E implementation record](phase-03/21-TENANT-RETRIEVAL-ISOLATION.md).
+
+The public Phase 3.4C resource resolver still denies workspace scopes. No
+retrieval route, workspace RAG/chat, report, worker, persisted search result,
+shared inference budget, or MCP content read was added. Existing personal
+routes and user/profile/repository ownership checks remain unchanged. Search
+rechecks live workspace, membership, publication, consent/approval, resource
+owner, pins, and source/index signatures before returning results. Result and
+authorization caches were not introduced; existing vectors remain
+owner/profile/repository/revision/configuration-bound.
+
+Verification on Python 3.13.18 with disposable PostgreSQL 16 + pgvector and
+deterministic embedding doubles:
+
+- New Phase 3.4E unit and PostgreSQL integration selection, including final
+  personal-context and partial-hybrid assertions: **23 passed**.
+- Combined retrieval, evidence, Phase 3.4C/D, Phase 3.3 RBAC, authentication,
+  MCP, and personal owner-only regression selection: **431 passed**. The
+  selection included real pgvector SQL, multiple pinned revisions, a foreign
+  ready index, and authorization changes during search.
+- Ruff, Black formatting, Python compilation, and `git diff --check`: **passed**.
+- The complete CI-equivalent backend suite was not run and remains required
+  before the final Phase 3.4 PR.
+
+The GitHub ingestion fixture used mocked HTTP transport. The semantic tests used
+a deterministic local provider; no Gemini, Qwen, Nomic, hosted embedding, or
+live GitHub request occurred. Only the named disposable Phase 3.4E Docker test
+containers and verification database were used. No existing database, Docker
+volume, Kubernetes resource, or production data was modified. Phase 3.4F
+job/report/worker integration, 3.4G MCP enforcement, and 3.4H public activation
+remain deferred.
+
+## Original Multi-Tenant RAG 3.4F — tenant-scoped jobs, workers, reports, and revocation — 2026-12-02
+
+**Implemented locally; workspace job execution and report access remain disabled.**
+Alembic revision 019 adds immutable personal/workspace authorization context to
+the existing `Review` queue. Every historical job is backfilled as personal
+from its existing profile owner and exact revision relationship. Composite
+constraints bind revision/repository/profile, workspace submitter membership,
+publication pins, and investigation ownership. A database trigger protects job
+scope identity and permits only the one-time personal ingestion revision bind.
+
+`core/services/job_authorization.py` now revalidates current active user,
+profile ownership, original submitter, scope, and worker lease/token. Public
+job/report APIs remain personal owner-only, and historical jobs do not follow a
+profile ownership transfer. Internal workspace metadata authorization enforces
+current 3.4E publication state and the approved Owner/Administrator versus
+Maintainer/Viewer visibility policy; its metadata projection excludes prompts,
+source content, report bodies, answers, and citations. Workspace job management
+is denied. No public route uses that workspace policy.
+
+Worker queue claim/recovery and ingestion, analysis, indexing, and investigation
+checkpoints revalidate authorization. Revoked jobs are terminal and non-retryable;
+investigation results are cleared, and authorization failure is committed with
+the failed queue state. Lease renewal cannot shorten an existing valid lease.
+Reports and investigation history remain tied to current personal authorization.
+Migration downgrade refuses while workspace-scoped jobs exist.
+
+See the [Phase 3.4F implementation record](phase-03/22-TENANT-JOBS-WORKERS-REPORTS.md).
+
+Verification on Python 3.13.18 with disposable PostgreSQL 16 + pgvector:
+
+- Selected migration, job, worker, owner-only, retrieval, publication, workspace,
+  and MCP regression pack: **375 passed, 0 failed, 0 skipped**.
+- Durable-investigation module rerun after terminal revocation changes: **24 passed**.
+- Three reproduced revocation/deadline failures passed after correction.
+- Full CI-equivalent backend suite: **not run**; it remains mandatory before the
+  final Phase 3.4 PR. Existing live local Nomic quality evaluation remains
+  excluded under the repository's established CI policy.
+
+No Gemini, Qwen, Nomic, hosted embedding, or live GitHub request was made. Tests
+used the disposable `repolens_verify_34f_a` database and deterministic test
+providers. Existing application databases, volumes, Kubernetes resources, and
+historical Phase 2.9 data were not changed. Phase 3.4G MCP enforcement and Phase
+3.4H staged activation remain deferred. The complete backend suite and final
+security integration remain prerequisites before considering any shared access.
+
+## Original Multi-Tenant RAG 3.4G — MCP resource isolation and authorization — 2026-12-02
+
+**Implemented locally; workspace MCP content access remains disabled.** Added
+`repolens_mcp/authorization.py` as a stateless adapter around the existing
+Phase 3.4 resource authorization. The public MCP surface remains the existing
+four read-only stdio tools (`list_repositories`, `list_revisions`,
+`search_source`, `read_source_excerpt`). Requests use the authenticated
+per-process RepoLens principal, strict existing schemas, current owner-only
+resource checks, and post-execution revalidation of exact repository/revision
+identity and returned items before serialization. Tool arguments cannot supply
+workspace, publication, owner, role, or permission claims. No MCP resources,
+prompts, HTTP transport, mutation tools, jobs, reports, or inference were added.
+
+An internal-only helper validates a workspace publication candidate against
+current publication state and an allowlisted MCP plus operation permission.
+It returns no content, is not registered with the MCP server, and does not
+bypass the public resolver's deny-by-default workspace behavior. Existing
+personal search and excerpt behavior remains owner-scoped. Workspace retrieval
+and canonical-source services are not exposed through MCP.
+
+Verification on Python 3.13.14 with disposable PostgreSQL 16 + pgvector 0.8.2:
+
+- Final MCP unit and integration tests after the final test changes: **27
+  passed, 0 failed, 0 skipped**.
+- Cross-phase 22-module test selection: **546 passed, 0 failed, 0 skipped**;
+  this ran before the final MCP-only assertion expansion. The final MCP tests
+  were rerun afterward; other modules were unchanged.
+- Final Ruff, Black, Python compilation, and `git diff --check`: **passed**.
+- Full CI-equivalent backend suite: **not run**; it remains mandatory before
+  the final Phase 3.4 PR.
+
+No inference, hosted embedding, or live GitHub request was made. Only disposable
+verification containers/database were used; existing services, databases,
+volumes, Kubernetes resources, and evaluation data were untouched. See the
+[Phase 3.4G implementation record](phase-03/23-MCP-RESOURCE-ISOLATION.md).
+Phase 3.4H staged activation remains deferred and requires separate approval.
+
+## Original Multi-Tenant RAG 3.4H — final security integration and verification — 2026-12-03
+
+**Locally verified; shared-resource access remains disabled.** The final
+CI-equivalent backend run used Python 3.13.18 and disposable PostgreSQL 16 with
+pgvector 0.8.2. The exact CI command completed with **2,133 passed, 0 failed,
+1 skipped, 1 deselected**, and 16,811 warnings in 959.11 seconds. The live
+local-Nomic retrieval-quality test remains deselected exactly as in CI; no
+inference or live GitHub request was made.
+
+The first full run exposed 19 database-contract fixture failures: tests mutated
+`Review.revision_id` after creation, contrary to migration 019's durable job
+revision-scope invariant. The fixture now creates revision-bound reviews and
+uses a separate review for the alternate-revision negative case. No production
+code or database constraint was relaxed. The final affected module passed 32
+tests. Migration modules passed **11 tests** covering clean/populated upgrades,
+018/019 behavior, safe downgrade guards, and startup checks. Ruff correctness,
+Black for the changed module, Python compilation, dependency check, Alembic
+single-head/offline SQL checks, and `git diff --check` passed.
+
+The attack matrix, migration inventory, concurrency/revocation findings, test
+evidence, activation boundary, and limitations are recorded in the [Phase
+3.4H security verification report](phase-03/24-PHASE-3-4-SECURITY-VERIFICATION.md).
+Public workspace content reads, shared retrieval/generation/budgets, workspace
+worker execution, and workspace MCP content access remain disabled. Phase 3.4H
+is ready for final PR review after the local verification commit; hosted CI
+remains required before merge. This is not activation approval.

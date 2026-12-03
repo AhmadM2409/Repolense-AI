@@ -2,16 +2,18 @@
 
 import asyncio
 import hashlib
-from datetime import datetime, UTC
-from uuid import uuid4, uuid5, NAMESPACE_URL
+from datetime import UTC, datetime
+from uuid import NAMESPACE_URL, uuid4, uuid5
+
 from fastapi import HTTPException
-from sqlalchemy import select, func
+from sqlalchemy import func, select
+
 from core.config import settings
-from core.database import AsyncSessionLocal
-from core.models import Review, Profile, IngestedSource, User
-from core.models.repository import Repository, RepositoryRevision
-from core.models.evidence import SourceChunk
 from core.contracts import SourceDocument, TextChunk
+from core.database import AsyncSessionLocal
+from core.models import IngestedSource, Profile, Review, User
+from core.models.evidence import SourceChunk
+from core.models.repository import Repository, RepositoryRevision
 from core.services.authorization import require_active_user
 from core.services.source_service import persist_document
 from ingestion.chunking.base import source_line_chunks
@@ -38,10 +40,13 @@ async def _profile(db, profile_id, user_id, *, lock=False):
 
 
 async def get_ingestion(db, job_id, user_id, *, lock=False):
+    from core.services.job_authorization import authorize_personal_job
+
+    await authorize_personal_job(db, job_id, user_id, "job.read")
     user = await require_active_user(db, user_id)
     query = (
         select(Review)
-        .join(Profile)
+        .join(Profile, Profile.id == Review.profile_id)
         .where(
             Review.id == str(job_id),
             Review.job_type == "github_ingestion",
@@ -87,6 +92,8 @@ async def submit(db, profile_id, user_id, name):
         job = Review(
             id=str(uuid4()),
             profile_id=str(profile_id),
+            submitted_by_user_id=str(user_id),
+            personal_owner_user_id=str(user_id),
             job_type="github_ingestion",
             requested_repository=name,
             status="pending",
@@ -98,6 +105,7 @@ async def submit(db, profile_id, user_id, name):
         await db.commit()
         await db.refresh(job)
         from core.services.job_queue import event
+
         event("submitted", job)
         return job, True
     except Exception:
@@ -126,6 +134,7 @@ async def _reused(db, job, revision):
             select(Review)
             .where(
                 Review.profile_id == job.profile_id,
+                Review.scope_kind == "personal",
                 Review.job_type == "github_ingestion",
                 Review.status == "complete",
                 Review.revision_id == stored.id,
@@ -284,9 +293,11 @@ async def _persist(db, job, snapshot, user_id):
 
 async def process(db, job_id, user_id, client, *, attempt=None):
     from core.services import job_queue as queue
+
     if attempt is None:
-        return await queue.direct(db, job_id, user_id,
-            lambda owned: process(db, job_id, user_id, client, attempt=owned))
+        return await queue.direct(
+            db, job_id, user_id, lambda owned: process(db, job_id, user_id, client, attempt=owned)
+        )
     try:
         await attempt.checkpoint("resolving_revision")
         job = await get_ingestion(db, job_id, user_id)
@@ -302,7 +313,9 @@ async def process(db, job_id, user_id, client, *, attempt=None):
             snapshot = None if reused else await client.download(revision)
         await attempt.checkpoint("validating_sources")
         await attempt.checkpoint("persisting")
-        await _profile(db, job.profile_id, user_id, lock=True)
+        from core.services.job_authorization import authorize_attempt
+
+        job = await authorize_attempt(db, attempt)
         job = await get_ingestion(db, job_id, user_id, lock=True)
         queue.assert_attempt(job, attempt)
         if reused:
@@ -310,6 +323,7 @@ async def process(db, job_id, user_id, client, *, attempt=None):
         else:
             stored, result = await _persist(db, job, snapshot, user_id)
         job.revision_id = stored.id
+        job.scope_repository_id = stored.repository_id
         job.ingestion_result = result
         queue.complete(job, attempt)
         await db.commit()
@@ -360,9 +374,13 @@ async def sources(db, job_id, user_id, page=1, page_size=10):
     rows = (
         await db.scalars(
             query.order_by(
-                IngestedSource.path.collate("C" if db.bind.dialect.name == "postgresql" else "BINARY"),
+                IngestedSource.path.collate(
+                    "C" if db.bind.dialect.name == "postgresql" else "BINARY"
+                ),
                 IngestedSource.id,
-            ).offset((page - 1) * page_size).limit(page_size)
+            )
+            .offset((page - 1) * page_size)
+            .limit(page_size)
         )
     ).all()
     return {

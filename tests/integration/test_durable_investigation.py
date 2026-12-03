@@ -363,6 +363,9 @@ async def test_recovered_scope_change_never_reaches_planner(database, actors, mo
     async with database() as db:
         record = await db.get(Investigation, identity)
         assert record.outcome == "scope_changed" and record.final is None
+        job = await db.get(Review, identity)
+        assert job.status == "failed" and job.error_category == "authorization"
+        assert job.retry_at is None and job.analysis_result is None
 
 
 async def test_inflight_cancellation_committed_and_no_publication(database, actors, monkeypatch):

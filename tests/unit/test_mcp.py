@@ -27,6 +27,52 @@ def test_exact_tool_set():
     assert all(m.model_json_schema()["additionalProperties"] is False for m in SCHEMAS.values())
 
 
+def test_resource_permissions_are_explicit_and_read_only():
+    from core.services.resource_authorization import ResourcePermission
+    from repolens_mcp.authorization import MCP_TOOL_PERMISSIONS
+
+    assert MCP_TOOL_PERMISSIONS == {
+        "list_repositories": None,
+        "list_revisions": ResourcePermission.REPOSITORY_READ,
+        "search_source": ResourcePermission.RETRIEVAL,
+        "read_source_excerpt": ResourcePermission.EVIDENCE_READ,
+    }
+    assert set(MCP_TOOL_PERMISSIONS) == set(SCHEMAS)
+
+
+@pytest.mark.asyncio
+async def test_unknown_mcp_tool_fails_closed_without_database_access():
+    from fastapi import HTTPException
+
+    from repolens_mcp.authorization import authorize_mcp_request
+
+    with pytest.raises(HTTPException) as exc:
+        await authorize_mcp_request(None, "not-a-principal", "run_shell", {})
+    assert exc.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_response_revalidation_rejects_substituted_resource():
+    from uuid import uuid4
+
+    from fastapi import HTTPException
+
+    from repolens_mcp.authorization import revalidate_mcp_response
+
+    args = SCHEMAS["search_source"].model_validate(
+        {"repository_id": uuid4(), "revision_id": uuid4(), "query": "x"}
+    )
+    with pytest.raises(HTTPException) as exc:
+        await revalidate_mcp_response(
+            None,
+            "not-a-principal",
+            "search_source",
+            args,
+            {"repository_id": str(uuid4()), "revision_id": str(args.revision_id)},
+        )
+    assert exc.value.status_code == 404
+
+
 @pytest.mark.parametrize(
     "data",
     [

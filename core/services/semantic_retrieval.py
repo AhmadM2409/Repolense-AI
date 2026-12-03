@@ -128,6 +128,7 @@ async def view(db, uid, repo, rev, config, limits, index_id=None):
             Review.id == RetrievalIndex.job_id,
             Review.profile_id == RetrievalIndex.profile_id,
             Review.revision_id == RetrievalIndex.revision_id,
+            Review.scope_kind == "personal",
         ),
     )
     keys = (
