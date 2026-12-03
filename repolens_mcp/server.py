@@ -19,6 +19,7 @@ async def serve(read, write):
 
     from core.database import AsyncSessionLocal, engine
     from repolens_mcp.auth import principal
+    from repolens_mcp.authorization import execute_authorized
     from repolens_mcp.tools import SCHEMAS, execute
 
     engine.echo = False
@@ -53,7 +54,7 @@ async def serve(read, write):
                 if params.name not in SCHEMAS:
                     return failure("unknown_tool")
                 args = SCHEMAS[params.name].model_validate(params.arguments or {})
-                result = await execute(db, uid, params.name, args)
+                result = await execute_authorized(db, uid, params.name, args, execute)
                 await principal(db, token, uid)
                 payload = json.dumps(result, default=str, separators=(",", ":"))
                 if len(payload.encode()) > 32768:

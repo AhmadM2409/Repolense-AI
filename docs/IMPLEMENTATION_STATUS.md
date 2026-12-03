@@ -1041,3 +1041,40 @@ providers. Existing application databases, volumes, Kubernetes resources, and
 historical Phase 2.9 data were not changed. Phase 3.4G MCP enforcement and Phase
 3.4H staged activation remain deferred. The complete backend suite and final
 security integration remain prerequisites before considering any shared access.
+
+## Original Multi-Tenant RAG 3.4G — MCP resource isolation and authorization — 2026-12-02
+
+**Implemented locally; workspace MCP content access remains disabled.** Added
+`repolens_mcp/authorization.py` as a stateless adapter around the existing
+Phase 3.4 resource authorization. The public MCP surface remains the existing
+four read-only stdio tools (`list_repositories`, `list_revisions`,
+`search_source`, `read_source_excerpt`). Requests use the authenticated
+per-process RepoLens principal, strict existing schemas, current owner-only
+resource checks, and post-execution revalidation of exact repository/revision
+identity and returned items before serialization. Tool arguments cannot supply
+workspace, publication, owner, role, or permission claims. No MCP resources,
+prompts, HTTP transport, mutation tools, jobs, reports, or inference were added.
+
+An internal-only helper validates a workspace publication candidate against
+current publication state and an allowlisted MCP plus operation permission.
+It returns no content, is not registered with the MCP server, and does not
+bypass the public resolver's deny-by-default workspace behavior. Existing
+personal search and excerpt behavior remains owner-scoped. Workspace retrieval
+and canonical-source services are not exposed through MCP.
+
+Verification on Python 3.13.14 with disposable PostgreSQL 16 + pgvector 0.8.2:
+
+- Final MCP unit and integration tests after the final test changes: **27
+  passed, 0 failed, 0 skipped**.
+- Cross-phase 22-module test selection: **546 passed, 0 failed, 0 skipped**;
+  this ran before the final MCP-only assertion expansion. The final MCP tests
+  were rerun afterward; other modules were unchanged.
+- Final Ruff, Black, Python compilation, and `git diff --check`: **passed**.
+- Full CI-equivalent backend suite: **not run**; it remains mandatory before
+  the final Phase 3.4 PR.
+
+No inference, hosted embedding, or live GitHub request was made. Only disposable
+verification containers/database were used; existing services, databases,
+volumes, Kubernetes resources, and evaluation data were untouched. See the
+[Phase 3.4G implementation record](phase-03/23-MCP-RESOURCE-ISOLATION.md).
+Phase 3.4H staged activation remains deferred and requires separate approval.

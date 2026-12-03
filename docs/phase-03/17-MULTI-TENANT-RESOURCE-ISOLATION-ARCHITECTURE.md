@@ -387,9 +387,9 @@ errors. No mutation tools, ingestion tools, or administrative tools are enabled.
 | 3.4B Scope schema | `core/models/workspace_repository_publication.py`, repository revision unique key, Alembic 018, and schema/audit documentation. | PostgreSQL clean/populated upgrade, empty tables after migration, composite FKs, concurrent partial uniqueness, pin immutability, post-revocation insert denial, downgrade guards. | Complete locally. No shared access; downgrade only while publication tables are empty. |
 | 3.4C Resource authorization core | `core/services/resource_authorization.py`; typed personal/workspace publication scopes; current-state candidate validation. | Unit + PostgreSQL tests for owner resolution, publication/pin identity, stale state, matrix projection and non-enumerating denial; no route integration. | Complete locally; shared access remains denied and legacy owner-only checks remain in force. |
 | 3.4D Publication lifecycle and internal canonical reads | `api/routes/workspace_publications.py`, `core/services/workspace_publication.py`, `api/main.py`, the existing audit projection. No catalog, ingestion, or personal repository route is widened. | PostgreSQL tests for consent, Owner approval, revision pins, revocation, current-state authorization, audit rollback, concurrency, and exact canonical source resolution. | Implemented locally, but no shared content access is enabled. Routes expose lifecycle metadata only; canonical source resolution is service-only and the public workspace resolver still denies access. |
-| 3.4E Index and retrieval isolation | `retrieval_indexing.py`, `keyword_retrieval.py`, `semantic_retrieval.py`, `hybrid_retrieval.py`, schemas/routes; add only proven indexes/FKs. | Cross-workspace vector/BM25/RRF fixtures, citation integrity, configuration and scope identity, no unfiltered candidate. | Not until all retrieval tests pass and operator enables approved gate. |
+| 3.4E Index and retrieval isolation | `retrieval_indexing.py`, `keyword_retrieval.py`, `semantic_retrieval.py`, `hybrid_retrieval.py`, schemas/routes; add only proven indexes/FKs. | Cross-workspace vector/BM25/RRF fixtures, citation integrity, configuration and scope identity, no unfiltered candidate. | Implemented locally; scoped retrieval and canonical reads remain internal, with public workspace content access disabled pending staged activation. |
 | 3.4F Jobs, reports, investigations | `Review` job context model, `job_authorization.py`, `job_queue.py`, `workers/run.py`, ingestion, analysis, indexing, and durable investigation services. | Implemented at migration 019; PostgreSQL migration, scope integrity, owner-only compatibility, current-state authorization, worker revocation, and report-read tests. | Implemented locally, not activated. Public jobs/reports remain personal-only; workspace execution and shared inference are denied. |
-| 3.4G MCP read isolation | `repolens_mcp/auth.py`, `server.py`, `tools.py`. | Tool discovery/invocation, same resolver, guessed IDs, revocation during invocation, response serialization. | Read-only workspace tools only after approval; mutation stays disabled. |
+| 3.4G MCP read isolation | `repolens_mcp/auth.py`, `authorization.py`, `server.py`, `tools.py`. | Tool discovery/invocation, personal-owner authorization, internal publication-candidate validation, substituted IDs, revocation during invocation, and response serialization. | Implemented locally: existing personal-owner-only tools remain available. Workspace candidate validation is internal only; externally reachable workspace reads and mutation remain disabled. |
 | 3.4H staged activation | Feature-flag/config and operations docs; no broad refactor. | Full backend + frontend + PostgreSQL migration suite, RLS/pool tests if adopted, audit and rollback drill. | Yes, only after explicit approval and all acceptance checks; disabling flag restores deny-by-default. |
 
 Keep each milestone in a separate commit on the Phase 3.4 branch for the planned
@@ -464,6 +464,53 @@ internal service policy using the current 3.4E publication resolver. Public
 workspace job creation, execution, result reads, and shared inference remain
 disabled. See the [Phase 3.4F implementation record](22-TENANT-JOBS-WORKERS-REPORTS.md).
 
-Local Python 3.13.18/PostgreSQL 16 verification passed 375 selected regression
-tests. The full backend suite remains required before the final Phase 3.4 PR;
-3.4G MCP boundary integration and 3.4H staged activation remain future gates.
+At the Phase 3.4F checkpoint, local Python 3.13.18/PostgreSQL 16 verification
+passed 375 selected regression tests. At that checkpoint, the full backend
+suite remained required before the final Phase 3.4 PR; 3.4G MCP boundary
+integration and 3.4H staged activation were future gates.
+
+## 14. Phase 3.4G implementation boundary
+
+Phase 3.4G is implemented locally on the Phase 3.4 branch. The official MCP
+SDK server remains stdio-only and registers exactly four existing tools:
+`list_repositories`, `list_revisions`, `search_source`, and
+`read_source_excerpt`. It registers no MCP resources or prompts and no HTTP,
+SSE, or streamable-HTTP transport. Tool contracts reject extra fields and do
+not accept workspace, publication, role, owner, or permission claims.
+
+`repolens_mcp/authorization.py` wraps tool execution with the existing resource
+authorization policy. It derives identity from the authenticated process
+principal, checks current personal owner-scoped access before execution, then
+revalidates each returned repository/revision and exact requested scope before
+response serialization. `list_repositories` checks each item individually.
+The server revalidates the process JWT and active user around each request;
+separate stdio processes retain separate principals. The adapter introduces no
+authorization cache, database grant, migration, mutation, job, report, or
+inference path.
+
+The public workspace resolver continues to deny workspace scopes. A separate
+internal helper validates an exact workspace publication candidate against
+current state and both the MCP channel permission and the requested read
+permission; it returns only the validated candidate, not source content, and is
+not registered as an MCP tool or resource. It does not activate workspace
+access. Existing personal MCP search and excerpts continue to use the
+owner-scoped keyword retrieval and verified database snapshot services. The
+workspace retrieval and canonical-source services are not exposed through MCP
+while public workspace resolution remains denied. No path-based filesystem
+reads or global retrieval fallback were added.
+
+Input/output contracts retain bounded pagination, query and line ranges,
+source safety filtering, sanitized error codes, a 16 KiB input-frame cap, and a
+32 KiB serialized-result cap. Authorization is rechecked immediately before
+serialization; the focused revocation test simulates ownership changing during
+execution and confirms response denial. This is request-boundary revalidation,
+not a claim that database authorization locks remain held through network
+delivery.
+
+The implementation record is [Phase 3.4G MCP Resource Isolation and
+Authorization](23-MCP-RESOURCE-ISOLATION.md). Focused MCP tests passed after the
+final test and formatting changes. A 546-test cross-phase selection passed
+before the last MCP-only assertion expansion; the final MCP-only selection
+passed afterward. The full CI-equivalent backend suite is still required before
+the final Phase 3.4 PR. Phase 3.4H staged activation remains deferred and
+requires separate approval after all isolation gates pass.
