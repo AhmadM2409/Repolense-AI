@@ -388,7 +388,7 @@ errors. No mutation tools, ingestion tools, or administrative tools are enabled.
 | 3.4C Resource authorization core | `core/services/resource_authorization.py`; typed personal/workspace publication scopes; current-state candidate validation. | Unit + PostgreSQL tests for owner resolution, publication/pin identity, stale state, matrix projection and non-enumerating denial; no route integration. | Complete locally; shared access remains denied and legacy owner-only checks remain in force. |
 | 3.4D Publication lifecycle and internal canonical reads | `api/routes/workspace_publications.py`, `core/services/workspace_publication.py`, `api/main.py`, the existing audit projection. No catalog, ingestion, or personal repository route is widened. | PostgreSQL tests for consent, Owner approval, revision pins, revocation, current-state authorization, audit rollback, concurrency, and exact canonical source resolution. | Implemented locally, but no shared content access is enabled. Routes expose lifecycle metadata only; canonical source resolution is service-only and the public workspace resolver still denies access. |
 | 3.4E Index and retrieval isolation | `retrieval_indexing.py`, `keyword_retrieval.py`, `semantic_retrieval.py`, `hybrid_retrieval.py`, schemas/routes; add only proven indexes/FKs. | Cross-workspace vector/BM25/RRF fixtures, citation integrity, configuration and scope identity, no unfiltered candidate. | Not until all retrieval tests pass and operator enables approved gate. |
-| 3.4F Jobs, reports, investigations | `Review` job context model, `job_queue.py`, `workers/run.py`, `repository_analysis.py`, `durable_investigation.py`, `repository_qa.py`, career policy boundaries. | Second migration for durable job context if needed; revoke/timeout/provider-boundary/persistence races; career personal data stays private. | No until job/result revocation tests pass. Existing personal path remains. |
+| 3.4F Jobs, reports, investigations | `Review` job context model, `job_authorization.py`, `job_queue.py`, `workers/run.py`, ingestion, analysis, indexing, and durable investigation services. | Implemented at migration 019; PostgreSQL migration, scope integrity, owner-only compatibility, current-state authorization, worker revocation, and report-read tests. | Implemented locally, not activated. Public jobs/reports remain personal-only; workspace execution and shared inference are denied. |
 | 3.4G MCP read isolation | `repolens_mcp/auth.py`, `server.py`, `tools.py`. | Tool discovery/invocation, same resolver, guessed IDs, revocation during invocation, response serialization. | Read-only workspace tools only after approval; mutation stays disabled. |
 | 3.4H staged activation | Feature-flag/config and operations docs; no broad refactor. | Full backend + frontend + PostgreSQL migration suite, RLS/pool tests if adopted, audit and rollback drill. | Yes, only after explicit approval and all acceptance checks; disabling flag restores deny-by-default. |
 
@@ -449,3 +449,21 @@ The owner approved the following Phase 3.4 direction:
 Until later implementation gates pass, workspace membership continues to grant
 workspace administration only. Personal repository, retrieval, evidence, report,
 job, worker, and MCP authorization remains owner-only.
+
+## 13. Phase 3.4F implementation boundary
+
+Migration 019 adds immutable personal/workspace scope fields to the existing
+`Review` queue and binds investigation records to their job submitter and
+repository/revision/profile tuple. Historical queue rows remain personal; no
+workspace scope is inferred from prior membership or publication state.
+
+The worker rechecks the original submitter, active account, current profile
+ownership, and fenced queue attempt before resource work and before results can
+be persisted. Workspace job metadata/report authorization exists only as an
+internal service policy using the current 3.4E publication resolver. Public
+workspace job creation, execution, result reads, and shared inference remain
+disabled. See the [Phase 3.4F implementation record](22-TENANT-JOBS-WORKERS-REPORTS.md).
+
+Local Python 3.13.18/PostgreSQL 16 verification passed 375 selected regression
+tests. The full backend suite remains required before the final Phase 3.4 PR;
+3.4G MCP boundary integration and 3.4H staged activation remain future gates.

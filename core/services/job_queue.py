@@ -8,13 +8,13 @@ from uuid import uuid4
 
 import structlog
 from fastapi import HTTPException
-from sqlalchemy import and_, or_, select, exists
+from sqlalchemy import and_, exists, or_, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as DatabaseTimeoutError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from core.config import settings
-from core.models import Profile, Review, User, RetrievalIndex
+from core.models import Profile, RetrievalIndex, Review, User
 
 log = structlog.get_logger(__name__)
 COUNTERS = Counter()
@@ -87,23 +87,14 @@ class Attempt:
     async def checkpoint(self, stage=None, percent=None):
         self.check_sync()
         async with self.factory() as db:
-            job = await db.scalar(select(Review).where(Review.id == self.job_id).with_for_update())
-            assert_attempt(job, self)
-            owner = await db.scalar(
-                select(User.id)
-                .join(Profile)
-                .where(
-                    Profile.id == job.profile_id,
-                    Profile.user_id == self.user_id,
-                    User.id == self.user_id,
-                    User.is_active.is_(True),
-                )
-            )
-            if owner is None:
-                raise HTTPException(403, "Job authorization revoked")
+            from core.services.job_authorization import authorize_attempt
+
+            job = await authorize_attempt(db, self)
             stamp = now()
             job.heartbeat_at = stamp
-            job.lease_expires_at = stamp + timedelta(seconds=settings.job_lease_seconds)
+            extended_until = stamp + timedelta(seconds=settings.job_lease_seconds)
+            if not job.lease_expires_at or aware(job.lease_expires_at) < extended_until:
+                job.lease_expires_at = extended_until
             if stage is not None:
                 job.progress_stage, job.progress_pct = stage, percent
             await db.commit()
@@ -163,8 +154,8 @@ def complete(job, attempt):
 
 
 def classify(exc):
-    from ingestion.github import GitHubError
     from ingestion.embeddings.approved import EmbeddingError
+    from ingestion.github import GitHubError
 
     if isinstance(exc, EmbeddingError):
         return ("embedding", exc.retryable, str(exc))
@@ -244,7 +235,25 @@ async def recover(db):
         )
     ).all()
     for job in rows:
-        schedule_failure(job, "worker_lost", True, MESSAGES["worker_lost"])
+        authorized = await db.scalar(
+            select(User.id)
+            .join(Profile, Profile.user_id == User.id)
+            .join(Review, Review.profile_id == Profile.id)
+            .where(
+                User.is_active.is_(True),
+                Profile.id == job.profile_id,
+                Review.scope_kind == "personal",
+                Review.submitted_by_user_id == Profile.user_id,
+                Review.personal_owner_user_id == Profile.user_id,
+                Review.workspace_id.is_(None),
+                Review.publication_id.is_(None),
+                Review.id == job.id,
+            )
+        )
+        if authorized is None:
+            schedule_failure(job, "authorization", False, MESSAGES["authorization"])
+        else:
+            schedule_failure(job, "worker_lost", True, MESSAGES["worker_lost"])
         await sync_index(db, job)
     await db.commit()
     for job in rows:
@@ -254,12 +263,20 @@ async def recover(db):
 
 
 async def claim(db, worker_id, job_id=None, user_id=None):
+    await _fail_unauthorized_pending(db)
     query = (
-        select(Review, Profile.user_id)
-        .join(Profile)
+        select(Review, Review.submitted_by_user_id)
+        .join(Profile, Profile.id == Review.profile_id)
+        .join(User, User.id == Profile.user_id)
         .where(
             supported(),
             Review.status == "pending",
+            Review.scope_kind == "personal",
+            Review.submitted_by_user_id == Profile.user_id,
+            Review.personal_owner_user_id == Profile.user_id,
+            Review.workspace_id.is_(None),
+            Review.publication_id.is_(None),
+            User.is_active.is_(True),
             Review.attempt_count < Review.max_attempts,
             or_(Review.retry_at.is_(None), Review.retry_at <= now()),
             Review.cancel_requested_at.is_(None),
@@ -268,7 +285,7 @@ async def claim(db, worker_id, job_id=None, user_id=None):
     if job_id is not None:
         query = query.where(Review.id == str(job_id))
     if user_id is not None:
-        query = query.where(Profile.user_id == str(user_id))
+        query = query.where(Review.submitted_by_user_id == str(user_id))
     row = (
         await db.execute(
             query.order_by(Review.created_at, Review.id)
@@ -303,6 +320,42 @@ async def claim(db, worker_id, job_id=None, user_id=None):
     return attempt
 
 
+async def _fail_unauthorized_pending(db):
+    """Terminally fail disabled/invalid scopes before they can reach a worker."""
+    rows = (
+        await db.scalars(
+            select(Review)
+            .join(Profile, Profile.id == Review.profile_id)
+            .outerjoin(User, User.id == Review.submitted_by_user_id)
+            .where(
+                supported(),
+                Review.status == "pending",
+                or_(
+                    Review.scope_kind != "personal",
+                    Review.submitted_by_user_id != Profile.user_id,
+                    Review.personal_owner_user_id != Profile.user_id,
+                    Review.workspace_id.is_not(None),
+                    Review.publication_id.is_not(None),
+                    User.id.is_(None),
+                    User.is_active.is_(False),
+                ),
+            )
+            .order_by(Review.created_at, Review.id)
+            .with_for_update(of=Review, skip_locked=True)
+            .limit(50)
+        )
+    ).all()
+    if not rows:
+        return 0
+    for job in rows:
+        schedule_failure(job, "authorization", False, MESSAGES["authorization"])
+        await sync_index(db, job)
+    await db.commit()
+    for job in rows:
+        event("failed", job)
+    return len(rows)
+
+
 async def fail(factory, attempt, exc=None, category=None):
     attempt.stopped.set()
     if isinstance(exc, LostAttemptError):
@@ -333,12 +386,9 @@ async def fail(factory, attempt, exc=None, category=None):
 
 async def direct(db, job_id, user_id, execute):
     # Compatibility for explicit service callers/tests; API never calls this path.
-    from core.services.github_ingestion import _profile
+    from core.services.job_authorization import authorize_personal_job
 
-    job = await db.get(Review, str(job_id))
-    if job is None:
-        raise HTTPException(404, "Job not found")
-    await _profile(db, job.profile_id, user_id)
+    await authorize_personal_job(db, job_id, user_id, "job.manage")
     await db.rollback()
     attempt = await claim(db, "direct-" + uuid4().hex, job_id, user_id)
     if attempt is None:
@@ -350,22 +400,28 @@ async def direct(db, job_id, user_id, execute):
         await fail(attempt.factory, attempt, exc)
 
 
-async def owned(db, job_id, user_id, lock=False):
+async def owned(db, job_id, user_id, lock=False, permission="job.read"):
     from core.services.authorization import require_active_user
     from core.services.github_ingestion import _profile
+    from core.services.job_authorization import authorize_personal_job
 
+    await authorize_personal_job(db, job_id, user_id, permission)
     await require_active_user(db, user_id)
     job = await db.scalar(
         select(Review)
-        .join(Profile)
+        .join(Profile, Profile.id == Review.profile_id)
         .where(Review.id == str(job_id), Profile.user_id == str(user_id), supported())
     )
     if job is None:
         raise HTTPException(404, "Job not found")
     if job.job_type == "investigation":
         from core.models import Investigation
-        original = await db.scalar(select(Investigation.id).where(
-            Investigation.id == job.id, Investigation.owner_id == str(user_id)))
+
+        original = await db.scalar(
+            select(Investigation.id).where(
+                Investigation.id == job.id, Investigation.owner_id == str(user_id)
+            )
+        )
         if original is None:
             raise HTTPException(404, "Job not found")
     if lock:
@@ -380,7 +436,7 @@ async def owned(db, job_id, user_id, lock=False):
 
 
 async def cancel(db, job_id, user_id):
-    job = await owned(db, job_id, user_id, lock=True)
+    job = await owned(db, job_id, user_id, lock=True, permission="job.manage")
     if job.status in {"complete", "failed"}:
         raise HTTPException(409, "Terminal job cannot be cancelled")
     if job.status == "cancelled":

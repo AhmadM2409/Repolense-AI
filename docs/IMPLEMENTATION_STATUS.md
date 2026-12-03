@@ -996,3 +996,48 @@ containers and verification database were used. No existing database, Docker
 volume, Kubernetes resource, or production data was modified. Phase 3.4F
 job/report/worker integration, 3.4G MCP enforcement, and 3.4H public activation
 remain deferred.
+
+## Original Multi-Tenant RAG 3.4F — tenant-scoped jobs, workers, reports, and revocation — 2026-12-02
+
+**Implemented locally; workspace job execution and report access remain disabled.**
+Alembic revision 019 adds immutable personal/workspace authorization context to
+the existing `Review` queue. Every historical job is backfilled as personal
+from its existing profile owner and exact revision relationship. Composite
+constraints bind revision/repository/profile, workspace submitter membership,
+publication pins, and investigation ownership. A database trigger protects job
+scope identity and permits only the one-time personal ingestion revision bind.
+
+`core/services/job_authorization.py` now revalidates current active user,
+profile ownership, original submitter, scope, and worker lease/token. Public
+job/report APIs remain personal owner-only, and historical jobs do not follow a
+profile ownership transfer. Internal workspace metadata authorization enforces
+current 3.4E publication state and the approved Owner/Administrator versus
+Maintainer/Viewer visibility policy; its metadata projection excludes prompts,
+source content, report bodies, answers, and citations. Workspace job management
+is denied. No public route uses that workspace policy.
+
+Worker queue claim/recovery and ingestion, analysis, indexing, and investigation
+checkpoints revalidate authorization. Revoked jobs are terminal and non-retryable;
+investigation results are cleared, and authorization failure is committed with
+the failed queue state. Lease renewal cannot shorten an existing valid lease.
+Reports and investigation history remain tied to current personal authorization.
+Migration downgrade refuses while workspace-scoped jobs exist.
+
+See the [Phase 3.4F implementation record](phase-03/22-TENANT-JOBS-WORKERS-REPORTS.md).
+
+Verification on Python 3.13.18 with disposable PostgreSQL 16 + pgvector:
+
+- Selected migration, job, worker, owner-only, retrieval, publication, workspace,
+  and MCP regression pack: **375 passed, 0 failed, 0 skipped**.
+- Durable-investigation module rerun after terminal revocation changes: **24 passed**.
+- Three reproduced revocation/deadline failures passed after correction.
+- Full CI-equivalent backend suite: **not run**; it remains mandatory before the
+  final Phase 3.4 PR. Existing live local Nomic quality evaluation remains
+  excluded under the repository's established CI policy.
+
+No Gemini, Qwen, Nomic, hosted embedding, or live GitHub request was made. Tests
+used the disposable `repolens_verify_34f_a` database and deterministic test
+providers. Existing application databases, volumes, Kubernetes resources, and
+historical Phase 2.9 data were not changed. Phase 3.4G MCP enforcement and Phase
+3.4H staged activation remain deferred. The complete backend suite and final
+security integration remain prerequisites before considering any shared access.

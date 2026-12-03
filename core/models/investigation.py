@@ -39,6 +39,18 @@ class Investigation(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["id", "owner_id"],
+            ["reviews.id", "reviews.submitted_by_user_id"],
+            ondelete="CASCADE",
+            name="fk_investigation_submitter_job",
+        ),
+        ForeignKeyConstraint(
+            ["id", "repository_id", "profile_id"],
+            ["reviews.id", "reviews.scope_repository_id", "reviews.profile_id"],
+            ondelete="CASCADE",
+            name="fk_investigation_repository_job_scope",
+        ),
         CheckConstraint(
             "json_typeof(state) = 'object' AND state->'version' IS NOT NULL AND json_typeof(state->'version') = 'number' AND state->>'version' = '1' AND state->'events' IS NOT NULL AND json_typeof(state->'events') = 'object' AND state->'attempts' IS NOT NULL AND json_typeof(state->'attempts') = 'array' AND json_array_length(state->'attempts') <= 6 AND octet_length(state::text) <= 131072",
             name="ck_investigation_state",

@@ -166,5 +166,13 @@ class WorkspaceRepositoryRevisionPin(Base):
             "revision_id",
             name="uq_workspace_repository_revision_pin",
         ),
+        UniqueConstraint(
+            "publication_id",
+            "workspace_id",
+            "repository_id",
+            "profile_id",
+            "revision_id",
+            name="uq_workspace_pin_full_scope",
+        ),
         Index("ix_workspace_revision_pin_lookup", "workspace_id", "revision_id", "repository_id"),
     )

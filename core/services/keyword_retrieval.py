@@ -144,6 +144,7 @@ async def _snapshot(db, user_id, repository_id, revision_id, limits):
         .where(
             Profile.user_id == user_id,
             Profile.id == scope["profile_id"],
+            Review.scope_kind == "personal",
             Review.revision_id == revision_id,
             Review.job_type == "github_ingestion",
             Review.status == "complete",

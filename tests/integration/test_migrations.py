@@ -97,7 +97,7 @@ async def test_upgrade_retains_existing_data_and_matches_models(existing):
                 assert conn.scalar(text("SELECT sections FROM reviews")) == []
                 assert conn.scalar(text("SELECT count(*) FROM ingested_sources")) == 1
                 assert conn.scalar(text("SELECT count(*) FROM findings")) == 0
-            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "018"
+            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "019"
             assert conn.scalar(text("SELECT count(*) FROM workspace_repository_publications")) == 0
             assert conn.scalar(text("SELECT count(*) FROM workspace_repository_revision_pins")) == 0
             conn.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
@@ -120,7 +120,7 @@ async def test_upgrade_retains_existing_data_and_matches_models(existing):
                     conn.begin_nested(),
                 ):
                     command.downgrade(cfg, "002")
-                assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "018"
+                assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "019"
                 assert (
                     conn.scalar(text("SELECT resume_text FROM profiles")) == "actual uploaded text"
                 )
@@ -352,7 +352,7 @@ async def test_018_downgrade_refuses_existing_publication():
                 conn.begin_nested(),
             ):
                 command.downgrade(cfg, "017")
-            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "018"
+            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "019"
             assert conn.scalar(text("SELECT count(*) FROM workspace_repository_publications")) == 1
 
         await connection.run_sync(exercise)

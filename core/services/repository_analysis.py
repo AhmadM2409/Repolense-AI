@@ -16,16 +16,18 @@ from core.services import github_ingestion as ingestion
 from core.services.authorization import require_active_user
 
 
-
 def metadata(job):
     return job.analysis_result or {}
 
 
-async def _owned_job(db, job_id, user_id, lock=False):
+async def _owned_job(db, job_id, user_id, lock=False, permission="job.read"):
+    from core.services.job_authorization import authorize_personal_job
+
+    await authorize_personal_job(db, job_id, user_id, permission)
     user = await require_active_user(db, user_id)
     query = (
         select(Review)
-        .join(Profile)
+        .join(Profile, Profile.id == Review.profile_id)
         .where(
             Review.id == str(job_id),
             Profile.user_id == user.id,
@@ -105,6 +107,7 @@ async def submit(db, ingestion_id, user_id):
                 select(Review)
                 .where(
                     Review.profile_id == source_job.profile_id,
+                    Review.scope_kind == "personal",
                     Review.job_type == "review",
                     Review.report_kind == "evidence",
                     Review.status.in_(["pending", "processing"]),
@@ -122,6 +125,7 @@ async def submit(db, ingestion_id, user_id):
                 select(Review)
                 .where(
                     Review.profile_id == source_job.profile_id,
+                    Review.scope_kind == "personal",
                     Review.revision_id == revision.id,
                     Review.report_kind == "evidence",
                     Review.status == "complete",
@@ -141,6 +145,8 @@ async def submit(db, ingestion_id, user_id):
             id=str(uuid4()),
             profile_id=source_job.profile_id,
             revision_id=revision.id,
+            submitted_by_user_id=str(user_id),
+            personal_owner_user_id=str(user_id),
             job_type="review",
             report_kind="evidence",
             requested_repository=repository.full_name,
@@ -159,6 +165,7 @@ async def submit(db, ingestion_id, user_id):
         await db.commit()
         await db.refresh(job)
         from core.services.job_queue import event
+
         event("submitted", job)
         return job, True
     except Exception:
@@ -168,16 +175,19 @@ async def submit(db, ingestion_id, user_id):
 
 async def process(db, job_id, user_id, *, attempt=None):
     from core.services import job_queue as queue
+
     if attempt is None:
-        return await queue.direct(db, job_id, user_id,
-            lambda owned: process(db, job_id, user_id, attempt=owned))
+        return await queue.direct(
+            db, job_id, user_id, lambda owned: process(db, job_id, user_id, attempt=owned)
+        )
     try:
         await attempt.checkpoint("validating_snapshot")
         job = await _owned_job(db, job_id, user_id)
         queue.assert_attempt(job, attempt)
         data = metadata(job).copy()
         source_job, revision, repository, documents, input_hash = await verified_input(
-            db, data["ingestion_id"], user_id)
+            db, data["ingestion_id"], user_id
+        )
         if input_hash != data["input_hash"]:
             raise ValueError("Input changed")
         repository_id, sha, profile_id = repository.id, revision.commit_sha, job.profile_id
@@ -185,23 +195,35 @@ async def process(db, job_id, user_id, *, attempt=None):
         await attempt.checkpoint("analyzing_sources")
         async with asyncio.timeout(30):
             summary, findings = await asyncio.to_thread(
-                analyze, documents, repository_id, sha, job_id, profile_id,
-                checkpoint=attempt.check_sync)
+                analyze,
+                documents,
+                repository_id,
+                sha,
+                job_id,
+                profile_id,
+                checkpoint=attempt.check_sync,
+            )
         await attempt.checkpoint("validating_evidence")
         await attempt.checkpoint("persisting_results")
-        await ingestion._profile(db, profile_id, user_id, lock=True)
-        job = await _owned_job(db, job_id, user_id, lock=True)
+        from core.services.job_authorization import authorize_attempt
+
+        job = await authorize_attempt(db, attempt)
         queue.assert_attempt(job, attempt)
         *_, current_hash = await verified_input(db, data["ingestion_id"], user_id)
         if current_hash != input_hash:
             raise ValueError("Input changed")
         from core.services.source_service import persist_finding
+
         for finding in findings:
             await persist_finding(db, user_id, finding, commit=False)
         serialized = sorted(
-            [finding.model_dump(mode="json") for finding in findings], key=lambda item: item["id"])
+            [finding.model_dump(mode="json") for finding in findings], key=lambda item: item["id"]
+        )
         job.analysis_result = {
-            **data, "summary": summary, "result_hash": stable_hash([summary, serialized])}
+            **data,
+            "summary": summary,
+            "result_hash": stable_hash([summary, serialized]),
+        }
         job.sections = None
         job.overall_score = None
         queue.complete(job, attempt)
@@ -221,7 +243,9 @@ async def run_job(job_id, user_id):
 
 
 async def report(db, job_id, user_id):
-    job = await get_job(db, job_id, user_id)
+    from core.services.job_authorization import JobPermission
+
+    job = await _owned_job(db, job_id, user_id, permission=JobPermission.REPORT_READ)
     if job.status != "complete":
         raise HTTPException(409, "Analysis is not complete")
     result = metadata(job)

@@ -86,6 +86,7 @@ async def test_offline_submission_and_independent_discovery(client, database, ac
     stored = await state(database, job["id"])
     assert stored.status == "complete" and stored.progress_pct == 100
     assert stored.attempt_count == 1 and stored.ingestion_result["verified"]
+    assert stored.scope_repository_id == stored.ingestion_result["repository_id"]
     assert stored.created_at <= stored.started_at <= stored.completed_at
     assert not await tick(database, "second-worker")
 
@@ -517,7 +518,7 @@ async def test_downgrade_refuses_unrepresentable_cancelled_history(database, act
             await connection.run_sync(downgrade)
     async with database() as db:
         assert (await db.get(Review, ident)).status == "cancelled"
-        assert await db.scalar(text("SELECT version_num FROM alembic_version")) == "018"
+        assert await db.scalar(text("SELECT version_num FROM alembic_version")) == "019"
 
 
 async def test_two_real_worker_processes_compete_for_single_attempt(database, actors):
